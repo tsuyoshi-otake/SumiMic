@@ -277,7 +277,7 @@ public sealed partial class MainWindow : Window
     {
         var guide = new Window
         {
-            Title = "SumiMic  /  接続手順", Width = 552, Height = 658, MinWidth = 410, MinHeight = 320,
+            Icon = this.Icon, Title = "SumiMic  /  接続手順", Width = 552, Height = 658, MinWidth = 410, MinHeight = 320,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         var stack = new StackPanel { Margin = new Thickness(24), Spacing = 15 };

@@ -1,4 +1,6 @@
-# SumiMic 0.5.0
+<img src="src/Windows/Logo.png" alt="" width="72" height="72">
+
+# SumiMic 0.6.0
 
 マイクの環境音や周囲の話し声を端末内で抑え、Microsoft Teams と Discord に渡す Windows x64 用の試作アプリです。NVIDIA 製 GPU や RTX Voice は不要です。
 
@@ -10,10 +12,10 @@
 
 [セットアップの選択画面](docs/SumiMic-setup.png)
 
-**SumiMic-0.5.0-Setup-x64.exe の1本で、本体と仮想マイクを導入できます。** .NET、音声処理ライブラリ、両モデル、USBip の公式インストーラーを同梱しています。SumiMic 本体と統合セットアップは未署名です。入手元と SHA-256 を確認してください。
+**SumiMic-0.6.0-Setup-x64.exe の1本で、本体と仮想マイクを導入できます。** .NET、音声処理ライブラリ、両モデル、USBip の公式インストーラーを同梱しています。SumiMic 本体と統合セットアップは未署名です。入手元と SHA-256 を確認してください。
 
 1. USBip の開発元は [復元ポイントの事前作成](https://github.com/vadimgrn/usbip-win2/blob/v.0.9.8.1/README.md#install-usbip) を推奨しています。**導入中は USB 3.0 ハブが再起動して接続機器が一時的に切れます。** ファイル転送、通話、録音を終了し、管理対象 PC では組織の許可を確認してください。
-2. EXE を実行し、「SumiMic と仮想マイクを追加する」を選んで「インストール」を押します。SumiMic は現在のユーザー用に `%LOCALAPPDATA%\Programs\SumiMic` に入ります。
+2. 初期選択は本体のみです。初めて通話に使う場合は「SumiMic と仮想マイクを追加する」を選んで「インストール」を押します。SumiMic は現在のユーザー用に `%LOCALAPPDATA%\Programs\SumiMic` に入ります。
 3. USBip が未導入の場合は、管理者承認の画面で発行元 Cloudyne Systems (Scheibling Consulting AB) を確認してください。公式の USBip クライアント、仮想 USB ドライバー、Visual C++ ランタイムを導入します。Windows は自動で再起動しません。再起動の案内が出た場合は作業を保存して再起動します。
 4. スタートメニューから SumiMic を開きます。物理マイクを選び、ヘッドホンで「4秒録音して試聴」を試してください。
 
@@ -23,7 +25,7 @@
 
 ## Teams と Discord で使う手順
 
-先に SumiMic の「送信を開始」を押します。Windows の「設定」→「システム」→「サウンド」→「入力」に SumiMic が現れたら、通話アプリでも明示的に選択します。
+実際のマイクを入力にし、出力先に「SumiMic 仮想マイク（USBip）」を選びます。先に SumiMic の「送信を開始」を押します。Windows の「設定」→「システム」→「サウンド」→「入力」に SumiMic が現れたら、通話アプリでも明示的に選択します。
 
 | アプリ | 設定場所 | マイク |
 | --- | --- | --- |
@@ -42,7 +44,7 @@ VB-CABLE を導入済みなら、USBip を導入せずに出力先を CABLE Inpu
 
 Windows で Teams と Discord の両方から選べる独立した録音デバイスを提供するため、現在の SumiMic は仮想マイクを選んだときに USBip を利用します。本体だけなら試聴ができ、既に VB-CABLE がある場合はそれを送信に使えます。仮想デバイスの追加が禁止されている PC では、Teams と Discord の内蔵ノイズ抑制も選択肢です。その場合は SumiMic のモデルを通りません。
 
-将来 SumiMic 専用の仮想オーディオドライバーに切り替える場合、Microsoft の [SysVAD サンプル](https://github.com/microsoft/Windows-driver-samples/tree/main/audio/sysvad) が出発点になります。専用ドライバーの実装、実機試験、[製品版のドライバー署名](https://learn.microsoft.com/windows-hardware/drivers/install/kernel-mode-code-signing-policy--windows-vista-and-later-) が必要です。
+専用の仮想オーディオドライバーを通常設定の Windows 10 / 11 x64 で配布するには、原則として [Microsoft のドライバー署名](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-reqs) が必要です。0.6.0 には独自のカーネルドライバーを含めていません。
 
 ## どちらのモードを使うか
 
@@ -90,6 +92,12 @@ VoxLock の「処理単位」は、最初は「標準　80 ms」で試してく�
 - 推論は専用スレッドで走ります。[PlayoutBuffer.cs](src/Core/PlayoutBuffer.cs) が再生待ちの量を監視し、入出力のずれを補正します。音声の供給が途切れた部分は無音で埋めます。入力キューのあふれ、モデルの例外、デバイス切断などでは送信を停止します。話者抽出時に未処理のマイク音へ切り替える経路はありません。
 - 依存ライブラリとモデルの出典は [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) を参照してください。統合セットアップは [NSIS](installer/SumiMic.nsi) で作成します。[DriverSetup.cs](src/Windows/DriverSetup.cs) が既存の導入状況と同梱セットアップの SHA-256 を確認します。管理者承認を求めるのは公式 USBip の導入時だけです。
 
+## ロゴ
+
+[disk-manage](https://github.com/tsuyoshi-otake/disk-manage) と [sakura-input](https://github.com/tsuyoshi-otake/sakura-input) の斜めの切り替えと陰影を参考に、マイクのシルエットを描きました。
+
+[マスター SVG](art/SumiMic.svg) から UI 用 PNG と Windows 用の7サイズの ICO を作成します。素材を変更したときは Inkscape と ImageMagick 7 が利用できる環境で `bash scripts/icons.sh` を実行してください。通常のビルドには生成済みのファイルを使用します。
+
 ## ソースから Windows x64 版をビルドする
 
 .NET SDK 10、Python 3.11 以降、初回のインターネット接続が必要です。Windows PowerShell の例です。
@@ -100,7 +108,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\build.py
 ```
 
-ビルドスクリプトは Hugging Face の固定リビジョンから3ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した3モデルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.5.0-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
+ビルドスクリプトは Hugging Face の固定リビジョンから3ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した3モデルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.6.0-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
 
 統合 EXE はポータブル版を作った後、amd64-unicode のスタブとプラグインを備えた NSIS 3.11 の makensis を PATH に追加して生成します。Debian 13 の nsis と nsis-common で確認しました。
 
@@ -108,7 +116,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\setup.py
 ```
 
-出力は dist/SumiMic-0.5.0-Setup-x64.exe です。ビルド時にポータブル版を一時展開し、同じファイル一覧からインストールと削除の対象を生成します。セットアップの /S はアプリのみをインストールします。ドライバーの追加には画面上の選択と管理者承認が必要です。
+出力は dist/SumiMic-0.6.0-Setup-x64.exe です。ビルド時にポータブル版を一時展開し、同じファイル一覧からインストールと削除の対象を生成します。セットアップの /S はアプリのみをインストールします。ドライバーの追加には画面上の選択と管理者承認が必要です。
 
 ### テスト
 

@@ -164,7 +164,7 @@ sealed class FakeAudio : IAudio
     public bool Cable, Installed;
     public Request? Last;
     public Endpoints List() => new([new("webcam", "Webcam"), new("mic","マイク (USB Audio Device)")],
-        [new Device(UsbAudio.Id, Installed ? "SumiMic 仮想マイク（試験版）" : "SumiMic 仮想マイク（初回セットアップ）", !Installed),
+        [new Device(UsbAudio.Id, Installed ? "SumiMic 仮想マイク（USBip）" : "SumiMic 仮想マイク（USBip 初回設定）", !Installed),
             ..(Cable ? new Device[] {new("vb","CABLE Input (VB-Audio Virtual Cable)")} : [])], "mic");
     public float[]? Run(Request r, Action<Update> report, CancellationToken stop)
     {

@@ -79,7 +79,7 @@
   </Window.Styles>
   <Grid RowDefinitions="Auto,*,Auto">
     <Grid Margin="22,16,22,12" ColumnDefinitions="Auto,*,Auto,Auto">
-      <Image Source="/App.ico" Width="36" Height="36"/>
+      <Image Source="/Logo.png" Width="36" Height="36" RenderOptions.BitmapInterpolationMode="HighQuality"/>
       <TextBlock Grid.Column="1" Margin="10,0" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" Text="SumiMic"/>
       <Grid Grid.Column="2" Margin="0,0,12,0" VerticalAlignment="Center">
         <ComboBox x:Name="SimdPicker" Width="176" Height="34" FontSize="12" AutomationProperties.Name="音声処理の命令セット"

@@ -77,8 +77,8 @@ internal sealed class WindowsAudio : IAudio, IDisposable
         }
         catch (COMException) { /* No communications endpoint. */ }
         bool installed = UsbAudio.Installed;
-        var local = new Device(UsbAudio.Id, installed ? "SumiMic 仮想マイク（試験版）"
-            : "SumiMic 仮想マイク（初回セットアップ）", !installed);
+        var local = new Device(UsbAudio.Id, installed ? "SumiMic 仮想マイク（USBip）"
+            : "SumiMic 仮想マイク（USBip 初回設定）", !installed);
         return new(inputs.ToArray(), [local, ..outputs.OrderByDescending(d =>
             d.Name.StartsWith("CABLE Input", StringComparison.OrdinalIgnoreCase))], preferred);
     }

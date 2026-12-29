@@ -1,4 +1,4 @@
-SumiMic 0.5.0  |  Windows x64 個人テスト版
+SumiMic 0.6.0  |  Windows x64 個人テスト版
 
 はじめに
   ・推奨環境は Windows 11 x64 です。USBip は Windows 10 1903 以降の
@@ -11,9 +11,10 @@ SumiMic 0.5.0  |  Windows x64 個人テスト版
     https://pid.codes/1209/000F/
 
 セットアップは EXE 1本で完結します
-  1. SumiMic-0.5.0-Setup-x64.exe を開きます。ZIP の展開や個別の
+  1. SumiMic-0.6.0-Setup-x64.exe を開きます。ZIP の展開や個別の
      ダウンロードは不要です。本体は現在のユーザー用にインストールされます。
-  2. 「SumiMic と仮想マイクを追加する」を選ぶと、同梱した USBip-win2 の
+  2. 初期選択は本体のみです。通話に使う場合は、初回に
+     「SumiMic と仮想マイクを追加する」を選びます。同梱した USBip-win2 の
      クライアントドライバー、接続ツールと Visual C++ ランタイムも導入します。
      VB-CABLE は不要です。USBip は Windows 全体に作用し、管理者の承認が
      必要です。会社や学校の PC では管理者の許可を確認してください。
@@ -44,7 +45,7 @@ SumiMic 0.5.0  |  Windows x64 個人テスト版
      見本を登録した後に、もう一度試聴してください。
 
 Teams / Discord での使い方
-  1. SumiMic で実際のマイクとモードを選び、出力先を「SumiMic 仮想マイク」
+  1. SumiMic で実際のマイクとモードを選び、出力先を「SumiMic 仮想マイク（USBip）」
      にして「送信を開始」を押します。初回は機器認識に時間がかかります。
   2. Windows の「設定」→「システム」→「サウンド」→「入力」に
      SumiMic が表示され、話すとメーターが動くことを確認します。

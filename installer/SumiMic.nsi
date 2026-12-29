@@ -82,15 +82,15 @@ Function SelectMode
     ${NSD_CreateLabel} 0 44u 100% 32u "送信を開始してから Teams / Discord のマイクに SumiMic を選びます。"
     Pop $0
   ${Else}
-    ${NSD_CreateRadioButton} 0 0 100% 14u "SumiMic と仮想マイクを追加する（Teams / Discord 用）"
+    ${NSD_CreateRadioButton} 0 0 100% 14u "SumiMic と仮想マイクを追加する（USBip・Teams / Discord 用）"
     Pop $Radio
     SendMessage $Radio ${WM_SETFONT} $Bold 1
-    ${NSD_Check} $Radio
     ${NSD_CreateLabel} 11u 16u 96% 34u "USBip 0.9.8.1 と Visual C++ ランタイムを追加します。管理者の承認時に発行元 Cloudyne Systems (Scheibling Consulting AB) を確認してください。"
     Pop $0
     ${NSD_CreateRadioButton} 0 53u 100% 14u "SumiMic 本体のみ（試聴・導入済みの VB-CABLE 用）"
     Pop $0
     SendMessage $0 ${WM_SETFONT} $Bold 1
+    ${NSD_Check} $0
     ${NSD_CreateLabel} 11u 69u 96% 18u "管理者権限は不要です。後から仮想マイクを追加できます。"
     Pop $0
     ${NSD_CreateLabel} 0 90u 100% 38u "USBip の導入中は USB 3.0 ハブが再起動し、機器が一時的に切れます。先に転送・通話・録音を終え、復元ポイントを作成してください。Windows の自動再起動は行いません。"
