@@ -220,3 +220,154 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'CPU run' }
           $remove = Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -PassThru -Wait
           if ($remove.ExitCode -ne 0) { throw 'Uninstall failed' }
+  upgrade:
+    if: github.repository == 'tsuyoshi-otake/SumiMic' && contains(github.event.head_commit.message, '[verify-update]')
+    runs-on: windows-2025
+    timeout-minutes: 7
+    steps:
+      - name: Verify the actual update button from v0.7.8, restart, version and preferences
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\SumiMic'
+          $exe = Join-Path $dir 'SumiMic.exe'
+          $arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SumiMic'
+          $key = 'HKCU:\Software\SumiMic'
+          $folder = Join-Path $env:LOCALAPPDATA 'SumiMic'
+          $previous = Join-Path $env:RUNNER_TEMP 'SumiMic-0.7.8-Setup-x64.exe'
+          $repo = 'tsuyoshi-otake/SumiMic'
+          foreach ($i in 1..4) {
+            try {
+              $latest = Invoke-RestMethod -UserAgent 'SumiMic/0.7.8' "https://api.github.com/repos/$repo/releases/latest"
+              if ($latest.tag_name -eq 'v0.7.9') { break }
+            } catch { if ($i -eq 4) { throw } }
+            Start-Sleep -Seconds 4
+          }
+          if ($latest.tag_name -ne 'v0.7.9' -or $latest.draft -or $latest.prerelease) { throw 'Latest stable must be 0.7.9' }
+          $new = $latest.assets | Where-Object { $_.name -eq 'SumiMic-0.7.9-Setup-x64.exe' }
+          if ($new.digest -ne 'sha256:5247a54b6a1883bc0fb30368aa49ef728d9efafbcfdc5cc5dd85896e1fd8e1d7') { throw 'Unexpected 0.7.9 package' }
+          Invoke-WebRequest -UseBasicParsing "https://github.com/$repo/releases/download/v0.7.8/SumiMic-0.7.8-Setup-x64.exe" -OutFile $previous
+          if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne '2192cd65b8541ca9795cc934be090038619e6d186a2a286ee6d31818ea41a07e') { throw 'Old installer hash' }
+          $install = Start-Process $previous -ArgumentList '/S' -PassThru -Wait
+          if ($install.ExitCode -ne 0 -or (Get-ItemProperty $arp).DisplayVersion -ne '0.7.8') { throw 'Previous install failed' }
+          $oldHash = (Get-FileHash $exe).Hash
+          $null = New-Item -Path $key -Force
+          $null = New-ItemProperty -Path $key -Name CheckUpdates -Value 0 -PropertyType DWord -Force
+          $null = New-ItemProperty -Path $key -Name Light -Value 1 -PropertyType DWord -Force
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $startupCommand = '"' + $exe + '" --tray'
+          if (!(Test-Path $runKey)) { $null = New-Item -Path $runKey -Force }
+          $null = New-ItemProperty -Path $runKey -Name SumiMic -Value $startupCommand -PropertyType String -Force
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $app = Start-Process $exe -PassThru
+          function Get-SumiWindow($proc) {
+            for ($i = 0; $i -lt 80; ++$i) {
+              $proc.Refresh()
+              if ($proc.HasExited) { throw "Exited before showing a window. Code $($proc.ExitCode)" }
+              if ($proc.MainWindowHandle -ne [IntPtr]::Zero) {
+                return [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+              }
+              Start-Sleep -Milliseconds 400
+            }
+            throw 'SumiMic window did not open'
+          }
+          $root = Get-SumiWindow $app
+          $uia = [System.Windows.Automation.AutomationElement]
+          $condition = [System.Windows.Automation.PropertyCondition]::new($uia::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+          $updateLabel = -join [char[]](12450,12483,12503,12487,12540,12488)
+          $button = $null
+          foreach ($i in 1..40) {
+            Start-Sleep -Milliseconds 500
+            $buttons = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+            $button = $buttons | Where-Object { ($_.Current.AutomationId -eq 'UpdateNow' -or $_.Current.Name -eq $updateLabel) -and $_.Current.IsEnabled } | Select-Object -First 1
+            if ($null -ne $button) { break }
+          }
+          if (!$button) {
+            $buttons | ForEach-Object { Write-Host $_.Current.Name $_.Current.AutomationId }
+            throw 'No enabled update button'
+          }
+          Write-Host "Invoking v0.7.8 update button" $button.Current.Name $button.Current.AutomationId
+          $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          for ($i=0; $i -lt 120; ++$i) {
+            if ($app.WaitForExit(1000)) { break }
+            if ($i % 12 -eq 0) {
+              try {
+                $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                  Where-Object { $_.Current.AutomationId -eq 'Notice' } |
+                  ForEach-Object { Write-Host "Update notice" $_.Current.Name }
+              } catch { }
+            }
+          }
+          if (!$app.HasExited) { throw 'v0.7.8 did not close to update' }
+          foreach ($i in 1..120) {
+            Start-Sleep -Milliseconds 450
+            $next = Get-Process -Name SumiMic -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $app.Id -and $_.Path -eq $exe } | Select-Object -First 1
+            if ($next) { break }
+          }
+          if (!$next) { throw 'No automatic restart' }
+          $root = Get-SumiWindow $next
+          Start-Sleep -Seconds 2
+          $next.Refresh()
+          if ($next.HasExited -or $next.MainWindowTitle -ne 'SumiMic') { throw 'Window not restored' }
+          if ((Get-ItemProperty $arp).DisplayVersion -ne '0.7.9' -or (Get-FileHash $exe).Hash -eq $oldHash) { throw 'Version check' }
+          if ((Get-ItemProperty $key).Light -ne 1 -or (Get-ItemProperty $key).CheckUpdates -ne 0) { throw 'Settings lost' }
+          if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'SumiMic.lnk'))) { throw 'Desktop shortcut lost' }
+          if ((Test-Path "$env:ProgramFiles\USBip\usbip.exe") -or (Test-Path "$folder\voice-v1.dat")) { throw 'Unexpected setup step' }
+          Write-Host 'Update OK: v0.7.8 button -> v0.7.9 installed and running, original preferences and shortcut retained'
+          if ($null -ne (Get-ItemProperty $key).ActiveStreamV1) { throw 'Upgrade should not arm resume' }
+          if ((Get-ItemProperty $runKey).SumiMic -ne $startupCommand) { throw 'Startup preference changed' }
+          $settingsLabel = -join [char[]](35373,23450)
+          $startupLabel = -join [char[]](87,105,110,100,111,119,115,32,12398,12469,12452,12531,12452,12531,26178,12395,12488,12524,12452,12391,36215,21205)
+          $resumeLabel = -join [char[]](21069,22238,12398,36865,20449,12364,12458,12531,12394,12425,36215,21205,26178,12395,33258,21205,20877,38283)
+          $scope = [System.Windows.Automation.TreeScope]::Descendants
+          $restoreLabel = -join [char[]](12501,12451,12523,12479,12540,12434,25147,12377)
+          $offLabel = -join [char[]](12501,12451,12523,12479,12540,12434,12458,12501)
+          $bypass = $root.FindAll($scope, $condition) | Where-Object { $_.Current.AutomationId -eq 'Bypass' } | Select-Object -First 1
+          if (!$bypass -or !$bypass.Current.IsEnabled) { throw 'No filter toggle after upgrade' }
+          foreach ($expected in @($restoreLabel, $offLabel)) {
+            $bypass.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            foreach ($i in 1..20) {
+              Start-Sleep -Milliseconds 150
+              if ($bypass.Current.Name -eq $expected) { break }
+            }
+            Write-Host 'Filter toggle' $bypass.Current.Name
+            if ($bypass.Current.Name -ne $expected) { throw 'Unexpected filter toggle state' }
+          }
+          if ($null -ne (Get-ItemProperty $key).ActiveStreamV1) { throw 'Idle filter selection must not start capture' }
+          Write-Host 'Raw and restored button states OK'
+          $settings = $root.FindAll($scope,$condition) | Where-Object { $_.Current.AutomationId -eq 'Preferences' -or $_.Current.Name -eq $settingsLabel } | Select-Object -First 1
+          if (!$settings) { throw 'Preferences button missing' }
+          $settings.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          $processCondition = [System.Windows.Automation.PropertyCondition]::new($uia::ProcessIdProperty, [int]$next.Id)
+          $boxCondition = [System.Windows.Automation.PropertyCondition]::new($uia::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
+          foreach ($i in 1..25) {
+            Start-Sleep -Milliseconds 400
+            $windows = $uia::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $processCondition)
+            $boxes = @($windows | ForEach-Object { $_.FindAll($scope,$boxCondition) })
+            $resume = $boxes | Where-Object { $_.Current.AutomationId -eq 'ResumeSending' -or $_.Current.Name -eq $resumeLabel } | Select-Object -First 1
+            $startup = $boxes | Where-Object { $_.Current.AutomationId -eq 'Startup' -or $_.Current.Name -eq $startupLabel } | Select-Object -First 1
+            if ($resume -and $startup) { break }
+          }
+          if (!$resume -or !$startup) {
+            $boxes | ForEach-Object { Write-Host $_.Current.AutomationId $_.Current.Name }
+            throw 'Missing preference checkboxes'
+          }
+          $toggle = [System.Windows.Automation.TogglePattern]::Pattern
+          $opt = $resume.GetCurrentPattern($toggle)
+          if ($opt.Current.ToggleState -ne 'On' -or $startup.GetCurrentPattern($toggle).Current.ToggleState -ne 'On') { throw 'Expected resume and retained startup on' }
+          $opt.Toggle()
+          Start-Sleep -Milliseconds 800
+          $preferences = Get-ItemProperty $key
+          if ($opt.Current.ToggleState -ne 'Off' -or $null -eq $preferences.ResumeSending -or $preferences.ResumeSending -ne 0) { throw 'Opt out failed' }
+          $opt.Toggle()
+          Start-Sleep -Milliseconds 800
+          $preferences = Get-ItemProperty $key
+          if ($opt.Current.ToggleState -ne 'On' -or $preferences.ResumeSending -ne 1 -or $null -ne $preferences.ActiveStreamV1) { throw 'Re-enable should wait for first transmission' }
+          if ((Get-ItemProperty $runKey).SumiMic -ne $startupCommand) { throw 'Checkbox changed startup preference' }
+          Write-Host 'Preferences OK: Startup retained, no active record after upgrade, resume defaults on, opt-out and re-enable work without arming a stream'
+          $next.Kill()
+          $next.WaitForExit()
+          $remove = Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -PassThru -Wait
+          if ($remove.ExitCode -ne 0 -or (Test-Path $exe)) { throw 'Removal failed' }
+          if ($null -ne (Get-ItemProperty $runKey).SumiMic) { throw 'Startup entry not removed' }
