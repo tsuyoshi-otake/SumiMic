@@ -65,6 +65,13 @@ public sealed partial class MainWindow : Window
         Input.SelectionChanged += (_, _) => SettingsChanged();
         Cable.SelectionChanged += (_, _) => SettingsChanged();
         Block.SelectionChanged += (_, _) => SettingsChanged();
+        UseGpu.IsChecked = DesktopSettings.Read("UseGpu");
+        UseGpu.IsCheckedChanged += (_, _) =>
+        {
+            SettingsChanged();
+            try { DesktopSettings.Write("UseGpu", UseGpu.IsChecked == true); }
+            catch (Exception) { NotifyUser("GPU の設定を保存できませんでした。"); }
+        };
         SimdPicker.SelectionChanged += (_, _) => SettingsChanged();
         Bypass.Click += (_, _) =>
         {
@@ -152,6 +159,7 @@ public sealed partial class MainWindow : Window
     {
         FilterOptions.Spacing = _voice && _noise ? 6 : 10;
         ModelDetails.IsVisible = _voice || _noise;
+        UseGpu.IsVisible = _voice;
         VoiceGuide.IsVisible = _voice;
         NoiseGuide.IsVisible = _noise;
         var (name, description) = ModelGuide.Voice(SelectedSeparation);
@@ -243,6 +251,7 @@ public sealed partial class MainWindow : Window
         Refresh.IsEnabled = editable && !_refreshing;
         Setup.IsEnabled = editable;
         Bypass.IsEnabled = NoiseMode.IsEnabled = VoiceMode.IsEnabled = editable;
+        UseGpu.IsEnabled = editable && _voice;
         SimdPicker.IsEnabled = Block.IsEnabled = Separation.IsEnabled = editable;
         NoiseOptions.IsEnabled = AutoLevel.IsEnabled = Gain.IsEnabled = editable;
         Enroll.IsEnabled = ready && mic;
@@ -295,7 +304,7 @@ public sealed partial class MainWindow : Window
 
     private void ShowStatus(Update info, bool error = false)
     {
-        string status = info.Sending && !_voice && !_noise ? "送信中・フィルターなし" : info.Status;
+        string status = info.Sending && !_voice && !_noise ? "送信中・フィルターなし" : info.DisplayStatus;
         if (StateLabel.Text != status) UpdateTray(status);
         StateLabel.Text = status;
         ShowCorrection(info.Sending ? info.CorrectionDb : null);
@@ -303,7 +312,7 @@ public sealed partial class MainWindow : Window
         Dot.Classes.Set("live", info.Sending && !error);
         Dot.Classes.Set("busy", _current != null && !info.Sending && !error);
         Message.Classes.Set("error", error);
-        Message.Text = info.Text;
+        Message.Text = info.Detail;
         Timing.Text = info.Sending
             ? $"処理 {info.TimeMs:F1} / {info.BudgetMs} ms　再生待ち {info.QueuedMs} ms　音切れ {info.Gaps} 回"
             : info.TimeMs > 0 ? $"平均処理 {info.TimeMs:F1} ms" : "48 kHz    /    モノラル";

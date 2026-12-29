@@ -1,12 +1,16 @@
+using System.Diagnostics;
 using System.Globalization;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace SumiMic.Core;
 
+public enum VoiceEngine { Cpu, DirectML, CpuFallback, CpuOverBudget }
+
 public interface IFilter : IDisposable
 {
     int BlockSamples { get; }
+    VoiceEngine Engine => VoiceEngine.Cpu;
     float CorrectionDb { get; }
     // 48 kHz, mono, normalized float. Both buffers must have BlockSamples values.
     float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel = false);
@@ -33,6 +37,18 @@ internal sealed class Network : IDisposable
     // enrollment session is then gone before the streaming weights load.
     private readonly Func<InferenceSession> _load;
     private InferenceSession? _session;
+    private GpuSession? _device;
+    private string? _gpuModel;
+    private int _budgetMs, _overruns;
+    private volatile VoiceEngine _engine;
+    internal VoiceEngine Engine => _engine;
+
+    internal void PreferGpu(string path, int blockMs)
+    {
+        _gpuModel = path;
+        _budgetMs = blockMs;
+    }
+
     private InferenceSession Session => _session ??= _load();
     private readonly RunOptions _run;
     private readonly List<OrtValue> _memory = [];
@@ -88,6 +104,9 @@ internal sealed class Network : IDisposable
     // path only dispatches a native run and observes the same backing arrays.
     internal sealed class Binding(string[] inputs, OrtValue[] values, string[] outputs, OrtValue[] results)
     {
+        internal GpuSession.Binding? Gpu { get; private set; }
+        internal void Open(GpuSession device) => Gpu ??= new(device, values, results);
+
         internal OrtIoBinding? Active { get; private set; }
 
         internal void Open(InferenceSession session)
@@ -100,6 +119,8 @@ internal sealed class Network : IDisposable
 
         internal void Close()
         {
+            Gpu?.Dispose();
+            Gpu = null;
             Active?.Dispose();
             Active = null;
         }
@@ -109,22 +130,64 @@ internal sealed class Network : IDisposable
     {
         var binding = new Binding(inputs, values, outputs, results);
         _bindings.Add(binding);
-        binding.Open(Session);
+        Open(binding);
         return binding;
     }
 
-    public void Run(Binding binding) => _session!.RunWithBinding(_run, binding.Active!);
+    private void Open(Binding binding)
+    {
+        if (_gpuModel == null) { binding.Open(Session); return; }
+        try
+        {
+            binding.Open(_device ??= new GpuSession(_gpuModel));
+            _engine = VoiceEngine.DirectML;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException
+            or DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
+        {
+            FallBack(VoiceEngine.CpuFallback);
+        }
+    }
+
+    private void FallBack(VoiceEngine reason)
+    {
+        // The input state and output state never alias. On a failed run the
+        // original inputs can be retried without emitting a dry or stale block.
+        _gpuModel = null;
+        Suspend();
+        Resume();
+        _engine = reason;
+    }
+
+    public void Run(Binding binding)
+    {
+        if (binding.Gpu is { } gpu)
+        {
+            long start = Stopwatch.GetTimestamp();
+            if (gpu.Run())
+            {
+                _overruns = Stopwatch.GetElapsedTime(start).TotalMilliseconds > _budgetMs ? _overruns + 1 : 0;
+                if (_overruns >= 5) FallBack(VoiceEngine.CpuOverBudget);
+                return;
+            }
+            FallBack(VoiceEngine.CpuFallback);
+        }
+        _session!.RunWithBinding(_run, binding.Active!);
+    }
 
     internal void Suspend()
     {
         foreach (var binding in _bindings) binding.Close();
+        _device?.Dispose();
+        _device = null;
+        _overruns = 0;
         _session?.Dispose();
         _session = null;
     }
 
     internal void Resume()
     {
-        foreach (var binding in _bindings) binding.Open(Session);
+        foreach (var binding in _bindings) Open(binding);
     }
 
     public void Dispose()

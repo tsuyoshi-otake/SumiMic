@@ -15,6 +15,8 @@ if (verifyVoice)
         Pack(Path.Combine(args[2], name + ".onnx"), baseline);
         VoiceParity.Check(baseline, Path.Combine(args[0], name + ".ort"), memoryPattern: name == "chunk_int8");
         File.Delete(baseline);
+        string gpu = Path.Combine(args[0], name.Replace("chunk_int8", "voice_gpu") + ".onnx");
+        if (File.Exists(gpu)) VoiceParity.Check(Path.Combine(args[0], name + ".ort"), gpu, false, gpuExport: true);
     }
 }
 

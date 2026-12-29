@@ -62,9 +62,12 @@
         </Border>
         <Border Classes="card" Padding="18,12">
           <StackPanel x:Name="FilterOptions" Spacing="10">
-            <Grid ColumnDefinitions="*,Auto">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
               <TextBlock x:Name="FilterTitle" Classes="heading" VerticalAlignment="Center" Text="ノイズ除去モード"/>
-              <Button x:Name="Bypass" Grid.Column="1" FontSize="13" Padding="12,5" Content="フィルターをオフ"
+              <CheckBox x:Name="UseGpu" Grid.Column="1" Content="GPU を使用" FontSize="13" MinHeight="30"
+                        AutomationProperties.Name="声の分離に GPU を使用"
+                        ToolTip.Tip="DirectML で声を分離します。Intel UHD 620 / 630 など DirectX 12 対応 GPU 向けの試験機能です。環境音の処理は CPU で行います。"/>
+              <Button x:Name="Bypass" Grid.Column="2" FontSize="13" Padding="12,5" Content="フィルターをオフ"
                       ToolTip.Tip="自動音量調整も止まり、周囲の声や環境音を含めて送信します。もう一度押すと元のモードに戻ります。"/>
             </Grid>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="10">

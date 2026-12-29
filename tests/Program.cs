@@ -21,6 +21,12 @@ static double Snr(ReadOnlySpan<float> reference, ReadOnlySpan<float> estimate)
 
 static float[] Read(string f) => MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(f)).ToArray();
 
+if (args is ["--gpu" or "--gpu-fallback", var gpuModels])
+{
+    GpuChecks.Run(gpuModels, args[0] == "--gpu-fallback");
+    return;
+}
+
 if (args is ["--overlap" or "--overlap-agc", var modelFolder, var casesFolder])
 {
     OverlapChecks.Render(modelFolder, casesFolder, args[0] == "--overlap-agc");

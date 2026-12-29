@@ -69,6 +69,26 @@ static class LiveChecks
             if (!a.AsSpan().SequenceEqual(b)) throw new Exception("Stale enrollment or audio history");
         }
         Check(standard, false);
+        if (!OperatingSystem.IsWindows())
+        {
+            foreach (var r in new[] { standard, standard with { ReduceNoise = true }, multi })
+            {
+                using var cpu = WindowsAudio.Load(r, enrollment);
+                using var fallback = WindowsAudio.Load(r with { UseGpu = true });
+                if (cpu.Engine != VoiceEngine.Cpu || fallback.Engine != VoiceEngine.CpuFallback)
+                    throw new Exception("No device must select the CPU separator");
+                var a = new float[cpu.BlockSamples];
+                var b = new float[cpu.BlockSamples];
+                for (int i = 0; i < 3; i++)
+                {
+                    cpu.Process(r.Voice.AsSpan(i * a.Length, a.Length), a, 1, 1);
+                    fallback.Process(r.Voice.AsSpan(i * b.Length, b.Length), b, 1, 1);
+                    if (!a.AsSpan().SequenceEqual(b)) throw new Exception("GPU fallback altered audio");
+                }
+            }
+            last = enrollment.Get(Path.Combine(path, "enroll.onnx"), standard.Voice!, 1).Key;
+            Console.WriteLine("GPU unavailable: CPU fallback bit-exact for standard, combined and multi-talker");
+        }
         Check(standard with { BlockMs = 40, Separation = VoiceSeparation.Focus }, true);
         Check(standard with { ReduceNoise = true }, true);
         Check(replacement, false);

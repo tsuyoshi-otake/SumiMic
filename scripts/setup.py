@@ -19,7 +19,7 @@ def stage(archive, dest):
     with ZipFile(archive) as z:
         for entry in z.infolist():
             # Only admit the package layout and plain names used by build.py.
-            if not re.fullmatch(r"SumiMic/(?:(?:driver|models|licenses)/)?[A-Za-z0-9_-][A-Za-z0-9_.-]*", entry.filename):
+            if not re.fullmatch(r"SumiMic/(?:(?:driver|gpu|models|licenses)/)?[A-Za-z0-9_-][A-Za-z0-9_.-]*", entry.filename):
                 raise ValueError(f"Unexpected archive member {entry.filename}")
             rel = entry.filename.removeprefix("SumiMic/")
             path = dest / "payload" / rel
@@ -35,6 +35,10 @@ def stage(archive, dest):
         raise ValueError("Unexpected USBip setup hash")
     if not (root / "SumiMic.exe").is_file() or not (root / "licenses" / "USBip-win2.txt").is_file():
         raise ValueError("Incomplete SumiMic payload")
+    for part in ("gpu/sumigpu.dll", "gpu/onnxruntime.dll", "gpu/DirectML.dll", "models/voice_gpu.onnx",
+                 "models/multi_voice_gpu.onnx", "licenses/DirectML-LICENSE.txt", "licenses/ORT-DirectML-LICENSE.txt"):
+        if not (root / part).is_file():
+            raise ValueError(f"Missing GPU component {part}")
     if not re.fullmatch(r"\d+\.\d+\.\d+", VERSION):
         raise ValueError("Expected numeric major.minor.patch")
     install, remove = [], []

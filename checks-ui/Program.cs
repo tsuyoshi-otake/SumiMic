@@ -226,6 +226,20 @@ Assert(Find<TextBlock>("VoiceModel").Text == "VoxLock Multi-talker" &&
     Find<TextBlock>("VoiceDescription").Text!.Contains("同時") && preview.Content?.ToString() == "4秒録音して比較",
     "explanation follows live switch");
 Shot("multi");
+var gpu = Find<CheckBox>("UseGpu");
+Assert(gpu.IsVisible && gpu.IsEnabled && gpu.IsChecked == false && !io.Last.UseGpu, "GPU is opt-in");
+gpu.IsChecked = true;
+Until(() => io.Last!.UseGpu && Find<TextBlock>("StateLabel").Text == "送信中・GPU");
+Assert(io.Last!.Separation == VoiceSeparation.MultiTalker && io.Streams == 1, "live GPU selection preserves separator");
+Shot("gpu");
+Click("Bypass");
+Until(() => io.Last!.Unfiltered && !io.Last.UseGpu && !gpu.IsVisible);
+Click("Bypass");
+Until(() => io.Last!.UseGpu && gpu.IsVisible && Find<TextBlock>("StateLabel").Text == "送信中・GPU");
+gpu.IsChecked = false;
+Until(() => !io.Last!.UseGpu && Find<TextBlock>("StateLabel").Text == "送信中");
+Assert(new Update("試聴中", "", Engine: VoiceEngine.CpuFallback).DisplayStatus == "試聴中・CPUに切替" &&
+    new Update("送信中", "", Engine: VoiceEngine.CpuOverBudget).Detail.Contains("間に合わない"), "GPU fallback reason");
 agc.IsChecked = false;
 Assert(!io.Last.Levels().autoLevel, "live manual");
 agc.IsChecked = true;
@@ -707,7 +721,7 @@ sealed class FakeAudio : IAudio
                 report(next.Unfiltered
                     ? new("送信中", "フィルターなしで送信中です。周囲の声や環境音も届きます。", .29f, .29f, .01, 0, true, 0, 20, 10, next)
                     : new("送信中", "Discord / Teams のマイクに SumiMic を選んでください。", .29f,.13f, 48.5,0,true,3.2f,65,
-                        next.Isolate ? next.BlockMs : 10, next));
+                        next.Isolate ? next.BlockMs : 10, next, next.UseGpu ? VoiceEngine.DirectML : VoiceEngine.Cpu));
                 do
                 {
                     if (Disconnect) throw new IOException("test disconnect");

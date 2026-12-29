@@ -11,17 +11,18 @@ public sealed class VoxLock : IFilter, IStreamReset, IIdleFilter
     private readonly VoiceResidual _residual = new();
     private readonly VoiceOverlap? _overlap;
     private readonly OutputLevel _level;
+    public VoiceEngine Engine => _model.Engine;
     public float CorrectionDb => _level.CorrectionDb;
     private readonly Converter3 _decimator, _interpolator;
     private readonly float[] _low, _clean, _silence;
     public int BlockSamples => _silence.Length;
 
     public VoxLock(string folder, float[] sample, int milliseconds = 80, int threads = 1,
-        DspMode mode = DspMode.Auto, VoiceSeparation separation = VoiceSeparation.Standard)
-        : this(folder, sample, milliseconds, threads, mode, separation, null) { }
+        DspMode mode = DspMode.Auto, VoiceSeparation separation = VoiceSeparation.Standard, bool useGpu = false)
+        : this(folder, sample, milliseconds, threads, mode, separation, null, useGpu) { }
 
     internal VoxLock(string folder, float[] sample, int milliseconds, int threads, DspMode mode,
-        VoiceSeparation separation, VoiceEnrollment? enrollment)
+        VoiceSeparation separation, VoiceEnrollment? enrollment, bool useGpu = false)
     {
         if (milliseconds is not (40 or 80 or 160)) throw new ArgumentOutOfRangeException(nameof(milliseconds));
         var dsp = Dsp.Get(mode);
@@ -33,7 +34,7 @@ public sealed class VoxLock : IFilter, IStreamReset, IIdleFilter
         _interpolator = new Converter3(BlockSamples, dsp);
         if (!Enum.IsDefined(separation)) throw new ArgumentOutOfRangeException(nameof(separation));
         if (separation == VoiceSeparation.Focus) _overlap = new VoiceOverlap(sample, BlockSamples);
-        _model = new VoxStream(folder, sample, _low.Length, threads, dsp, separation == VoiceSeparation.MultiTalker, enrollment);
+        _model = new VoxStream(folder, sample, _low.Length, threads, dsp, separation == VoiceSeparation.MultiTalker, enrollment, useGpu);
     }
 
     public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel = false)
@@ -77,6 +78,7 @@ internal sealed unsafe class VoxStream : IDisposable
     private readonly int _length;
     private readonly Dsp _dsp;
     private readonly Network _net;
+    internal VoiceEngine Engine => _net.Engine;
     private readonly VoiceEnrollment? _ownedEnrollment;
     private readonly Network.Binding _initial, _afterFirst;
     private readonly OrtValue _h0, _c0, _h1, _c1;
@@ -104,7 +106,7 @@ internal sealed unsafe class VoxStream : IDisposable
     }
 
     internal VoxStream(string folder, float[] voice, int length, int threads, Dsp dsp, bool multiTalker = false,
-        VoiceEnrollment? enrollment = null)
+        VoiceEnrollment? enrollment = null, bool useGpu = false)
     {
         if (voice.Length != 48000 || length is not (640 or 1280 or 2560) || threads is < 1 or > 4)
             throw new ArgumentException("VoxLock の声の見本またはブロック長が不正です。");
@@ -125,6 +127,7 @@ internal sealed unsafe class VoxStream : IDisposable
             if (enrollment == null) enrollment = _ownedEnrollment = new VoiceEnrollment();
             var (profile, key, value) = enrollment.Get(Path.Combine(folder, prefix + "enroll.onnx"), voice, threads);
 
+            if (useGpu) _net.PreferGpu(Path.Combine(folder, prefix + "voice_gpu.onnx"), length / 16);
             var h0 = _h0 = _net.Zeros(6, 32, 256);
             var c0 = _c0 = _net.Zeros(6, 32, 256);
             var h1 = _h1 = _net.Zeros(6, 32, 256);

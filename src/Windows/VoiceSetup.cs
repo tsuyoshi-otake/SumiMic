@@ -104,11 +104,11 @@ public sealed partial class VoiceSetup : Window
         Hint.Text = "準備中です。";
         var request = new Request(job, mic.Id, null, true, job == Job.Test ? _profile?.Sample : null,
             80, 1, 1, true, () => (1, 1, true),
-            Separation: _separation, Compare: false);
+            Separation: _separation, Compare: false, UseGpu: job == Job.Test && DesktopSettings.Read("UseGpu"));
         void Show(Update info) => Dispatcher.UIThread.Post(() =>
         {
             if (_running != cts || cts.IsCancellationRequested) return;
-            Hint.Text = info.Status + "　" + info.Text;
+            Hint.Text = info.DisplayStatus + "　" + info.Detail;
             Level.Value = Math.Clamp((20 * Math.Log10(Math.Max(info.Input, .001)) + 60) / 60, 0, 1);
         });
         try

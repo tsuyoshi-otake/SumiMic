@@ -8,6 +8,7 @@ public sealed class CombinedFilter : IFilter, IStreamReset, IIdleFilter
     private readonly VoxLock _voice;
     private readonly float[] _stage;
     public int BlockSamples => _voice.BlockSamples;
+    public VoiceEngine Engine => _voice.Engine;
     public float CorrectionDb => _noise.CorrectionDb;
 
     public CombinedFilter(string folder, float[] sample, int milliseconds, DspMode mode,

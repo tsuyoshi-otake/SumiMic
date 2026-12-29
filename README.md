@@ -1,12 +1,14 @@
 <img src="src/Windows/Logo.png" alt="" width="72" height="72">
 
-# SumiMic 0.7.12（テスト版）
+# SumiMic 0.7.13（テスト版）
 
 SumiMic は Microsoft Teams や Discord で使える Windows x64 向けの仮想マイクアプリ（試作版）です。既定の「自分の声だけを残す」で周囲の話し声を抑えます。打鍵音や空調音も気になるときは「環境音を抑える」を追加でオンにできます。音声は端末内で処理します。NVIDIA 製 GPU や RTX Voice は不要です。
 
 **[公開版 v0.7.9 の Windows x64 インストーラーをダウンロード](https://github.com/tsuyoshi-otake/SumiMic/releases/download/v0.7.9/SumiMic-0.7.9-Setup-x64.exe)**　[リリースノートと SHA-256](https://github.com/tsuyoshi-otake/SumiMic/releases/tag/v0.7.9)
 
-v0.7.12 の初期設定は **「自分の声だけを残す」＋「重なり対策なし」（VoxLock v2）** です。「なし」でも登録した声を残し、周囲の話し声を抑えます。以前に選んだモデルや保存済みの声は引き継ぎます。[標準モデルの軽量化と検証](VERIFICATION.md#standard-performance)
+v0.7.13 の初期設定は **「自分の声だけを残す」＋「重なり対策なし」（VoxLock v2）** です。「なし」でも登録した声を残し、周囲の話し声を抑えます。以前に選んだモデルや保存済みの声は引き継ぎます。[標準モデルの軽量化と検証](VERIFICATION.md#standard-performance)
+
+**v0.7.13 では [GPU を使用](#gpu) を試せます。** Intel 第8世代 Core の内蔵 GPU や NVIDIA GeForce など、DirectX 12 に対応する機器が対象です。初期設定は CPU です。GPU 版はテスト用で、上の公開版リンクや自動更新には含まれません。
 
 v0.7.12 では、送信中に処理単位や環境音除去を切り替えても、同じ声と話者モデルなら登録音声の解析結果を再利用します。標準と多人数AIの両方で通話中の計算も見直しました。[処理時間と待機中のメモリの測定](VERIFICATION.md#performance-012)
 
@@ -150,6 +152,22 @@ v0.7.3 以降は、48 kHz と 16 kHz の変換で子音の高域が弱くなる�
 - v0.7.9 からは、送信中も手動で「アップデート」を押せます。新版が見つかったら「あとで」または「更新して再起動」を選びます。ダウンロード中は送信を継続します。再起動中は仮想マイクが一時的に切断されるため、先に通話アプリをミュートしてください。自動再開がオンなら、同じ機器と送信設定で再開します。未保存の見本は先に保存または削除してください。
 - v0.6.0 からはインストーラーで更新してください。アプリ内更新は v0.7.0 以降で使えます。
 
+<a id="gpu"></a>
+
+## 内蔵 GPU で声を分離する（試験機能）
+
+1. 「自分の声だけを残す」をオンにして、[ノイズ除去モードの右にある「GPU を使用」](docs/SumiMic-gpu.png) を選びます。声の再登録は不要です。画像は表示テスト用で、処理時間は実測値ではありません。
+2. 最初は **重なり対策なし・80 ms** で試してください。「従来」と「多人数AI」も使えます。試聴や送信の状態に **「・GPU」** が付くと、話者分離の計算に DirectML が使われています。チェックだけでは GPU の使用は確定しません。
+3. 同じ処理単位でオンとオフを切り替え、声の聞こえ方、「処理」の左の値と「音切れ」の回数を比べてください。送信中に変更すると準備中は一時的に無音になります。選択は次回の起動時にも引き継ぎます。
+
+[DirectML のハードウェア要件](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html)を満たす、**DirectX 12 対応の GPU とドライバー**が対象です。第8世代 Intel Core の UHD Graphics 620 / 630 のほか、DirectX 12 対応の NVIDIA GeForce GTX / RTX でも同じモデルを使います。CUDA Toolkit、TensorRT、RTX Voice の追加インストールは不要です。
+
+Windows の標準アダプター（DXGI の先頭）を使用します。Intel と NVIDIA の両方がある PC では、NVIDIA が自動で優先されるとは限りません。ドライバーを更新してからお試しください。CPU の世代だけでは利用可否は決まりません。Intel、NVIDIA ともに GPU 実機での動作と速度は未確認です。
+
+**「・CPUに切替」** と表示された場合は、GPU の初期化または推論に失敗したか、話者分離の処理時間が5ブロック連続で設定時間を超えています。同じ登録音声と話者モデルの CPU 版に戻ります。移行時には一時的に音が途切れることがあります。送信を開始し直すか「GPU を使用」を一度オフにしてからオンにすると再試行できます。
+
+CPU 用と GPU 用で計算の精度が異なるため、音声出力には差があります。GPU を使っても CPU 負荷が下がるとは限らず、内蔵 GPU の共有メモリ使用量も増えることがあります。声の登録、環境音の除去、音量調整と DSP は CPU で動きます。[変換と検証の範囲](VERIFICATION.md#gpu-013)
+
 ## 遅延と音切れを調整する
 
 [送信中の画面例とメーターの配置](docs/SumiMic-voice.png)
@@ -182,10 +200,11 @@ VoxLock の「処理単位」は、最初は「標準　80 ms」で試してく�
 
 - [native/sumidsp.S](native/sumidsp.S) に共通処理と SSE2 版、[native/wide.inc](native/wide.inc) に AVX2 と AVX-512F 版を実装しました。960点の FFT、逆変換、両モデルのオーバーラップ加算、192タップ FIR による48↔16 kHz変換（96タップの演算を2回）、ミックス、クリップ、ピーク検出を処理します。不規則な入力の並べ替えは共通です。
 - [native/levels.inc](native/levels.inc) で二乗和の計算とゲインの線形補間を3方式に対応させました。[OutputLevel.cs](src/Core/OutputLevel.cs) がフレームごとに補正量を決定します。[native/playout.inc](native/playout.inc) でステレオ出力と補正位置の探索を処理します。DLL には Windows x64 呼び出し規約の32関数があり、[DspMode.cs](src/Core/DspMode.cs) と [NativeDsp.cs](src/Core/NativeDsp.cs) が実行環境に対応した関数だけを選びます。
-- [src/Core](src/Core) に C# の推論制御、ストリーム状態、係数テーブル、音量調整、有限長の音声キューがあります。モデル計算には ONNX Runtime 1.32.0 の CPU 実行プロバイダーを使います。推論用メモリは最初に割り当て、入出力を OrtIoBinding で固定します。初回と通常時、再帰状態を入れ替える方向ごとに用意した設定を再利用します。2モデルは切り替え式です。
+- [src/Core](src/Core) に C# の推論制御、ストリーム状態、係数テーブル、音量調整、有限長の音声キューがあります。標準では ONNX Runtime 1.32.0 の CPU 実行プロバイダーを使います。推論用メモリは最初に割り当て、入出力を OrtIoBinding で固定します。初回と通常時、再帰状態を入れ替える方向ごとに用意した設定を再利用します。話者分離のモデルは切り替え式です。
+- [GPU モデル変換](scripts/gpu_models.py)で INT8 の重みを方向ごとのスケールとゼロ点で FP32 に戻し、12か所の LSTM を標準 ONNX 演算に変換します。[GPU 用ライブラリ](src/Core/GpuSession.cs)は初回の利用時にだけロードします。[ネイティブ側](native/sumigpu.c)では ONNX Runtime DirectML 1.24.4 を使用します。CPU 版とは独立したセッションで、固定した入出力バッファーを共有します。
 - [src/Windows](src/Windows) は Avalonia と NAudio WASAPI の共有モードを使います。48 kHz のモノラル入力を処理します。試聴は録音デバイスを閉じた後に既定の再生先に出力します。試聴中は録音バッファーを再利用し、ステレオ化は再生時に必要な分だけ行います。
 - [LocalMic.cs](src/Core/LocalMic.cs) と [UsbMicrophone.cs](src/Core/UsbMicrophone.cs) は USB/IP と USB Audio Class 1.0 の録音専用デバイスを実装しています。USBip の接続は 127.0.0.1 上の一時ポート限定です。起動ごとのバス ID と単一接続を使用し、物理 USB 機器の転送や外部ネットワークへの公開はしません。USB には 48 kHz モノラル PCM16 を渡します。従来の VB-CABLE 出力では左右に同じ音を渡します。
-- メモリ節約のため、ビルド時に ONNX モデルを ORT 形式に変換し、実行時にマッピングします。DPDFNet2 では重みの追加コピーを抑えます。VoxLock は声の登録処理の終了後に通話用モデルを開きます。[登録音声の特徴](src/Core/VoiceEnrollment.cs)は1回の送信中だけ共有します。話者モデルや声を変えたとき、話者抽出をオフにしたとき、送信を終えたときに消去します。フィルターを組み直すときは音声の履歴と推論状態を初期化します。
+- メモリ節約のため、ビルド時に CPU 用 ONNX モデルを ORT 形式に変換し、実行時にマッピングします。DPDFNet2 では重みの追加コピーを抑えます。VoxLock は声の登録処理の終了後に通話用モデルを開きます。[登録音声の特徴](src/Core/VoiceEnrollment.cs)は1回の送信中だけ共有します。話者モデルや声を変えたとき、話者抽出をオフにしたとき、送信を終えたときに消去します。フィルターを組み直すときは音声の履歴と推論状態を初期化します。
 - [VoxLock v2 と多人数AI の変換](scripts/optimize_voice.py) では6段の話者分離処理の間でデータの並びをそろえ、転置と整形を減らします。音声を抽出するマスクの計算では、2か所の行列積とバイアス加算を32帯域ごとの 1×1 畳み込みで処理します。重みと数値精度は元のモデルのままです。[ビルド時の照合](scripts/OrtPack/VoiceParity.cs) で変換前後の ORT を実行し、40・80・160 ms の各設定で出力波形と再帰状態がビット単位で一致しなければビルドを停止します。
 - 推論は専用スレッドで走ります。[PlayoutBuffer.cs](src/Core/PlayoutBuffer.cs) が再生待ちの量を監視し、入出力のずれを補正します。音声の供給が途切れた部分は無音で埋めます。入力キューのあふれ、モデルの例外、デバイス切断などでは送信を停止します。エラー時にフィルターなしへ自動で切り替えることはありません。
 - 依存ライブラリとモデルの出典は [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) を参照してください。統合セットアップは [NSIS](installer/SumiMic.nsi) で作成します。[DriverSetup.cs](src/Windows/DriverSetup.cs) が既存の導入状況と同梱セットアップの SHA-256 を確認します。管理者承認を求めるのは公式 USBip の導入時だけです。
@@ -206,7 +225,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\build.py
 ```
 
-ビルドスクリプトは Hugging Face の固定リビジョンから5ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した5ファイルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.7.12-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
+ビルドスクリプトは Hugging Face の固定リビジョンから5ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、NuGet の固定版と SHA-256 を使い DirectML と対応ランタイムを取得します。OrtPack で変換した CPU 用5ファイル、GPU 用 ONNX 2ファイルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.7.13-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
 
 統合 EXE はポータブル版を作った後、amd64-unicode のスタブとプラグインを備えた NSIS 3.11 の makensis を PATH に追加して生成します。Debian 13 の nsis と nsis-common で確認しました。
 
@@ -214,7 +233,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\setup.py
 ```
 
-出力は dist/SumiMic-0.7.12-Setup-x64.exe です。ビルド時にポータブル版を一時展開し、同じファイル一覧からインストールと削除の対象を生成します。セットアップの /S はアプリとショートカットを導入し、声の登録を開きません。ドライバーの追加には画面上の選択と管理者承認が必要です。
+出力は dist/SumiMic-0.7.13-Setup-x64.exe です。ビルド時にポータブル版を一時展開し、同じファイル一覧からインストールと削除の対象を生成します。セットアップの /S はアプリとショートカットを導入し、声の登録を開きません。ドライバーの追加には画面上の選択と管理者承認が必要です。
 
 ### テスト
 

@@ -16,13 +16,28 @@ internal record Request(Job Job, string InputId, string? OutputId, bool Isolate,
     float[]? Voice, int BlockMs, float Strength, float Gain, bool AutoLevel,
     Func<(float strength, float gain, bool autoLevel)> Levels,
     DspMode Processing = DspMode.Auto, bool ReduceNoise = false, VoiceSeparation Separation = VoiceSeparation.Standard,
-    bool Compare = true, LiveStream? Live = null)
+    bool Compare = true, LiveStream? Live = null, bool UseGpu = false)
 {
     internal bool Unfiltered => !Isolate && !ReduceNoise;
 }
 internal record Update(string Status, string Text, float Input = 0, float Output = 0,
     double TimeMs = 0, int Gaps = 0, bool Sending = false, float CorrectionDb = 0,
-    int QueuedMs = 0, int BudgetMs = 0, Request? Applied = null);
+    int QueuedMs = 0, int BudgetMs = 0, Request? Applied = null, VoiceEngine Engine = VoiceEngine.Cpu)
+{
+    internal string DisplayStatus => Engine switch
+    {
+        VoiceEngine.DirectML => Status + "・GPU",
+        VoiceEngine.CpuFallback or VoiceEngine.CpuOverBudget => Status + "・CPUに切替",
+        _ => Status
+    };
+
+    internal string Detail => Engine switch
+    {
+        VoiceEngine.CpuFallback => "GPUを利用できないため、CPUで声を分離しています。" + Text,
+        VoiceEngine.CpuOverBudget => "GPUの処理が間に合わないため、CPUで声を分離しています。" + Text,
+        _ => Text
+    };
+}
 internal interface IAudio
 {
     UsbIdentity? Identity { get; }
@@ -118,7 +133,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
             return request.ReduceNoise ? new DpdfNet(path, request.Processing) : new Passthrough(request.Processing);
         }
         var voice = request.Voice ?? throw new InvalidOperationException("先に声を登録してください。");
-        var speaker = new VoxLock(path, voice, request.BlockMs, 1, request.Processing, request.Separation, enrollment);
+        var speaker = new VoxLock(path, voice, request.BlockMs, 1, request.Processing, request.Separation, enrollment, request.UseGpu);
         return request.ReduceNoise ? new CombinedFilter(path, speaker, request.Processing) : speaker;
     }
 
@@ -282,7 +297,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
                         : s.ms > budget * .93
                         ? "処理負荷が高くなっています。音切れが続くと送信を停止します。"
                         : r.Unfiltered ? "フィルターなしで送信中です。周囲の声や環境音も届きます。" : hint,
-                        s.input, s.output, s.ms, s.gaps, true, s.correction, s.queuedMs, budget, r));
+                        s.input, s.output, s.ms, s.gaps, true, s.correction, s.queuedMs, budget, r, pump.Engine));
                 }
             }
             finally
@@ -385,12 +400,12 @@ internal sealed class WindowsAudio : IAudio, IDisposable
                     {
                         stop.ThrowIfCancellationRequested();
                         if (i % (Rate / 5) == 0)
-                            report(new("処理中", $"{label}　{i * 100 / y.Length}%"));
+                            report(new("処理中", $"{label}　{i * 100 / y.Length}%", Engine: filter.Engine));
                         filter.Process(y.AsSpan(i,n), y.AsSpan(i,n), r.Strength, r.Gain, r.AutoLevel);
                     }
                     double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds * n / y.Length;
                     stop.ThrowIfCancellationRequested();
-                    report(new("試聴中", $"{label}　平均 {ms:F1} ms / {n/48} ms", TimeMs: ms));
+                    report(new("試聴中", $"{label}　平均 {ms:F1} ms / {n/48} ms", TimeMs: ms, Engine: filter.Engine));
                     play(y);
                 }
                 finally { Array.Clear(y); }

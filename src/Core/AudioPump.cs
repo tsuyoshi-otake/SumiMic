@@ -17,6 +17,7 @@ public sealed class AudioPump : IDisposable
     private bool _stopped, _reading, _reset, _suspended;
     private readonly int _idleMs, _blockSamples;
     private const int ReaderTimeoutMs = 200, StandbyMs = 30_000;
+    internal VoiceEngine Engine => _filter.Engine;
     internal int BlockMs => _blockSamples / 48;
     private Exception? _failure;
     private float _inPeak, _outPeak;

@@ -9,6 +9,8 @@ import shutil
 import urllib.request
 from zipfile import ZipFile, ZIP_DEFLATED
 from xml.etree import ElementTree
+from gpu_build import prepare_gpu
+from gpu_models import export_voice
 from optimize_voice import time_major
 from models import MODELS, ROOT, digest, prepare, verify
 
@@ -87,6 +89,9 @@ def main():
     run(*ZIG, "lld-link", "/dll", "/noentry", "/machine:x64", "/dynamicbase", "/nxcompat",
         "/def:native/sumidsp.def", "/out:build/sumidsp.dll", "build/sumidsp.obj")
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
+        gpu = Path(temp) / "gpu"
+        gpu.mkdir()
+        prepare_gpu(BUILD / "gpu", gpu, ZIG, run)
         out = Path(temp) / "app"
         run("dotnet", "publish", WINDOWS, "-c", "Release", "-r", "win-x64", "--self-contained", "true",
             "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=false",
@@ -95,9 +100,12 @@ def main():
             verify(out / "models" / filename)
         originals = out / "models"
         chunks = ("chunk_int8.onnx", "multi_chunk_int8.onnx")
-        for name in chunks:
-            time_major(originals / name, Path(temp) / name)
         packed = Path(temp) / "packed"
+        packed.mkdir()
+        gpu_models = [packed / "voice_gpu.onnx", packed / "multi_voice_gpu.onnx"]
+        for name, target in zip(chunks, gpu_models, strict=True):
+            time_major(originals / name, Path(temp) / name)
+            export_voice(Path(temp) / name, target)
         run("dotnet", "run", "--project", "scripts/OrtPack", "-c", "Release", "--",
             packed, "--voice-references", originals,
             *((Path(temp) if name in chunks else originals) / name for name in MODELS))
@@ -115,9 +123,13 @@ def main():
             for f in sorted(out.glob("*")):
                 if f.suffix.lower() in (".exe", ".dll"):
                     z.write(f, "SumiMic/" + f.name)
+            for f in sorted(gpu.glob("*.dll")):
+                z.write(f, "SumiMic/gpu/" + f.name)
+            for f in sorted(gpu.glob("*.txt")):
+                z.write(f, "SumiMic/licenses/" + f.name)
             sums = []
-            for name in MODELS:
-                model = packed / Path(name).with_suffix(".ort")
+            models = [packed / Path(name).with_suffix(".ort") for name in MODELS]
+            for model in models + gpu_models:
                 z.write(model, "SumiMic/models/" + model.name)
                 sums.append(f"{digest(model)}  {model.name}\n")
             z.writestr("SumiMic/models/SHA256SUMS.txt", "".join(sums))

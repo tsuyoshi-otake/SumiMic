@@ -1,4 +1,4 @@
-SumiMic 0.7.12 third-party components
+SumiMic 0.7.13 third-party components
 
 DPDFNet2 48 kHz HR, Ceva-IP (Apache License 2.0)
 https://github.com/ceva-ip/DPDFNet
@@ -25,6 +25,17 @@ SumiMic changed the intermediate tensor layout of the six separator stages
 in the multi-talker chunk graph and expressed two mask projections as grouped 1x1
 convolutions with the same trained weights.
 See Apache-2.0.txt and VoxLock-NOTICE.txt. Both models have the same upstream notice.
+
+For the two additional DirectML models SumiMic dequantized VoxLock's
+INT8 recurrent weights to float32 and replaced DynamicQuantizeLSTM with
+standard ONNX LSTM. These exports use the same two upstream notices.
+
+Microsoft.ML.OnnxRuntime.DirectML 1.24.4 (MIT)
+https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.DirectML/1.24.4
+See ORT-DirectML-LICENSE.txt and ORT-DirectML-NOTICES.txt.
+Microsoft.AI.DirectML 1.15.4 (Microsoft Software License Terms, Windows only in this application)
+https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4
+See DirectML-LICENSE.txt and DirectML-NOTICES.txt.
 
 Microsoft.ML.OnnxRuntime 1.32.0 and managed bindings (MIT)
 https://github.com/microsoft/onnxruntime

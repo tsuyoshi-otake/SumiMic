@@ -17,7 +17,8 @@ public sealed partial class MainWindow
             Block.SelectedIndex switch { 1 => 40, 2 => 160, _ => 80 }, _strength, _gain, _autoLevel,
             () => (Volatile.Read(ref _strength), Volatile.Read(ref _gain), Volatile.Read(ref _autoLevel)),
             (SimdPicker.SelectedItem as DspChoice)?.Mode ?? DspMode.Auto, ReduceNoise: _noise,
-            Separation: _voice && job is (Job.Test or Job.Stream) ? SelectedSeparation : VoiceSeparation.Standard, Live: _live);
+            Separation: _voice && job is (Job.Test or Job.Stream) ? SelectedSeparation : VoiceSeparation.Standard,
+            Live: _live, UseGpu: _voice && job is (Job.Test or Job.Stream) && UseGpu.IsChecked == true);
     }
 
     private void SettingsChanged()

@@ -13,12 +13,27 @@ static class VoiceParity
             InterOpNumThreads = 1, IntraOpNumThreads = 1,
             EnableMemoryPattern = memoryPattern
         };
+        if (path.EndsWith(".onnx")) return new InferenceSession(path, options);
         options.AddSessionConfigEntry("session.use_memory_mapped_ort_model", "1");
         options.AddSessionConfigEntry("session.use_ort_model_bytes_for_initializers", "1");
         return new InferenceSession(path, options);
     }
 
-    public static void Check(string baseline, string optimized, bool memoryPattern)
+    // Detect a wrong gate order, scale or layout. This bound is for the
+    // deterministic single-step fixture, not a guarantee about speech quality.
+    private static bool Near(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+    {
+        double error = 0, energy = 0;
+        for (int i = 0; i < a.Length; i++)
+        {
+            double delta = (double)a[i] - b[i];
+            energy += (double)a[i] * a[i];
+            error += delta * delta;
+        }
+        return error <= .01 * energy;
+    }
+
+    public static void Check(string baseline, string optimized, bool memoryPattern, bool gpuExport = false)
     {
         using var before = Open(baseline, true);
         using var after = Open(optimized, memoryPattern);
@@ -53,7 +68,10 @@ static class VoiceParity
                 {
                     var a = expected[j].GetTensorDataAsSpan<float>();
                     var b = actual[j].GetTensorDataAsSpan<float>();
-                    if (!MemoryMarshal.AsBytes(a).SequenceEqual(MemoryMarshal.AsBytes(b)) ||
+                    // GPU weights use the same quantized values, but the FP32
+                    // activations no longer undergo dynamic quantization.
+                    if (!actual[j].GetTensorTypeAndShape().Shape.SequenceEqual(expected[j].GetTensorTypeAndShape().Shape) ||
+                        (gpuExport ? !Near(a, b) : !MemoryMarshal.AsBytes(a).SequenceEqual(MemoryMarshal.AsBytes(b))) ||
                         b.ContainsAnyExceptInRange(float.MinValue, float.MaxValue))
                         throw new InvalidDataException($"{Path.GetFileName(optimized)} mismatch at {ms} ms, block {i}, {outputs[j]}");
                 }
@@ -61,6 +79,7 @@ static class VoiceParity
                 actual[2].GetTensorDataAsSpan<float>().CopyTo(c.GetTensorMutableDataAsSpan<float>());
             }
         }
-        Console.WriteLine($"{Path.GetFileName(optimized)} frames and recurrent states bit-identical at 40/80/160 ms");
+        string check = gpuExport ? "relative L2 error <= 0.10 on CPU" : "bit-identical";
+        Console.WriteLine($"{Path.GetFileName(optimized)} frames and recurrent states {check} at 40/80/160 ms");
     }
 }
