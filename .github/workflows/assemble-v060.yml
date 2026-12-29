@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6796dcb3a5cc429acdeea1e5cea64676f132e125
+          ref: 74383ddce0e08ae169ed383ca04b4a23bef90d54
           persist-credentials: false
       - uses: actions/setup-dotnet@v5
         with:
@@ -72,6 +72,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh api repos/tsuyoshi-otake/SumiMic/releases/502278664 | jq -e '.draft and .tag_name=="v0.6.0" and .target_commitish=="6796dcb3a5cc429acdeea1e5cea64676f132e125"'
+          gh api repos/tsuyoshi-otake/SumiMic/releases/502278664 | jq -e '.draft and .tag_name=="v0.6.0" and .target_commitish=="74383ddce0e08ae169ed383ca04b4a23bef90d54"'
           sha256sum -c SumiMic-0.6.0-SHA256SUMS.txt
           gh release upload v0.6.0 SumiMic-0.6.0-Setup-x64.exe SumiMic-0.6.0-source.zip SumiMic-0.6.0-SHA256SUMS.txt
