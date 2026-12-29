@@ -209,9 +209,9 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
             for (int j = 0; j < n; j += 480)
                 expectedPeak = Math.Max(expectedPeak, noise.Process(stage.AsSpan(j, 480), expected.AsSpan(j, 480),
                     strength, 1.15f, true));
-            float peak = combined.Process(frame, frame, strength, 1.15f, true);
+            float combinedPeak = combined.Process(frame, frame, strength, 1.15f, true);
             Require(frame.SequenceEqual(expected) && combined.CorrectionDb == noise.CorrectionDb &&
-                peak == expectedPeak, "combined stages");
+                combinedPeak == expectedPeak, "combined stages");
         }
         Compare($"Combined {ms}", input);
     }
