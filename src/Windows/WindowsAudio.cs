@@ -1,0 +1,238 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+using SumiMic.Core;
+
+namespace SumiMic;
+
+internal record Device(string Id, string Name)
+{
+    public override string ToString() => Name;
+}
+internal record Endpoints(Device[] Inputs, Device[] Cables, string? Preferred);
+internal enum Job { Enroll, Test, Stream }
+internal record Request(Job Job, string InputId, string? OutputId, bool Isolate,
+    float[]? Voice, int BlockMs, float Strength, float Gain, Func<(float strength, float gain)> Levels);
+internal record Update(string Status, string Text, float Input = 0, float Output = 0,
+    double TimeMs = 0, int Gaps = 0, bool Sending = false);
+internal interface IAudio
+{
+    Endpoints List();
+    float[]? Run(Request request, Action<Update> report, CancellationToken stop);
+}
+
+internal sealed class WindowsAudio : IAudio
+{
+    private const int Rate = 48000;
+    private static readonly WaveFormat InputFormat = WaveFormat.CreateIeeeFloatWaveFormat(Rate, 1);
+    private static readonly WaveFormat OutputFormat = WaveFormat.CreateIeeeFloatWaveFormat(Rate, 2);
+    internal static bool IsCable(string name) =>
+        name.Contains("VB-Audio", StringComparison.OrdinalIgnoreCase) &&
+        name.Contains("Cable", StringComparison.OrdinalIgnoreCase);
+
+    private static bool Cable(MMDevice device) =>
+        IsCable(device.FriendlyName) || IsCable(device.DeviceFriendlyName ?? "");
+
+    public Endpoints List()
+    {
+        using var manager = new MMDeviceEnumerator();
+        var inputs = new List<Device>();
+        var outputs = new List<Device>();
+        string? preferred = null;
+        foreach (var d in manager.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
+        {
+            using (d) if (!Cable(d)) inputs.Add(new(d.ID, d.FriendlyName));
+        }
+        foreach (var d in manager.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+        {
+            using (d) if (Cable(d)) outputs.Add(new(d.ID, d.FriendlyName));
+        }
+        try
+        {
+            using var mic = manager.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+            preferred = mic.ID;
+        }
+        catch (COMException) { /* No communications endpoint. */ }
+        return new(inputs.ToArray(), outputs.OrderByDescending(d =>
+            d.Name.StartsWith("CABLE Input", StringComparison.OrdinalIgnoreCase)).ToArray(), preferred);
+    }
+
+    private static IFilter Load(Request request)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "models");
+        return request.Isolate
+            ? new VoxLock(path, request.Voice ?? throw new InvalidOperationException("先に声を登録してください。"),
+                request.BlockMs, 1)
+            : new DpdfNet(path);
+    }
+
+    public float[]? Run(Request r, Action<Update> report, CancellationToken stop)
+    {
+        using var manager = new MMDeviceEnumerator();
+        using var mic = manager.GetDevice(r.InputId);
+        if (mic.DataFlow != DataFlow.Capture || Cable(mic))
+            throw new InvalidOperationException("入力には実際のマイクを選択してください。");
+        stop.ThrowIfCancellationRequested();
+        if (r.Job == Job.Enroll)
+        {
+            var audio = new float[VoiceSample.Count];
+            try
+            {
+                Record(mic, audio, true, report, stop);
+                stop.ThrowIfCancellationRequested();
+                return VoiceSample.Prepare(audio);
+            }
+            finally { Array.Clear(audio); }
+        }
+
+        report(new("準備中", "端末内でモデルを読み込んでいます。"));
+        using var filter = Load(r);
+        stop.ThrowIfCancellationRequested();
+        if (r.Job == Job.Stream)
+        {
+            if (r.OutputId == null) throw new InvalidOperationException("VB-CABLE を選択してください。");
+            using var cable = manager.GetDevice(r.OutputId);
+            // Never substitute a system speaker if the cable disappears.
+            if (cable.DataFlow != DataFlow.Render || !Cable(cable))
+                throw new InvalidOperationException("VB-CABLE を再選択してください。");
+            Stream(mic, cable, filter, r, report, stop);
+        }
+        else
+        {
+            using var speaker = manager.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            if (Cable(speaker)) throw new InvalidOperationException("試聴するには、Windows の既定の出力をヘッドホンに変更してください。");
+            Test(mic, speaker, filter, r, report, stop);
+        }
+        return null;
+    }
+
+    private static WasapiCapture Capture(MMDevice mic) =>
+        new(mic, true, 30) { WaveFormat = InputFormat, ShareMode = AudioClientShareMode.Shared };
+    private static WasapiOut Player(MMDevice output) =>
+        new(output, AudioClientShareMode.Shared, true, 30);
+
+    private static void Stream(MMDevice mic, MMDevice cable, IFilter filter,
+        Request r, Action<Update> report, CancellationToken stop)
+    {
+        using var pump = new AudioPump(filter, r.Strength, r.Gain);
+        using var render = Player(cable);
+        using var capture = Capture(mic);
+        var ended = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        capture.DataAvailable += (_, e) => pump.Push(MemoryMarshal.Cast<byte,float>(e.Buffer.AsSpan(0,e.BytesRecorded)));
+        capture.RecordingStopped += (_, e) =>
+            ended.TrySetResult(e.Exception ?? new IOException("マイクが切断されました。"));
+        render.PlaybackStopped += (_, e) =>
+            ended.TrySetResult(e.Exception ?? new IOException("VB-CABLE が切断されました。"));
+        render.Init(new Sink(pump));
+        try
+        {
+            stop.ThrowIfCancellationRequested();
+            render.Play();
+            capture.StartRecording();
+            while (!stop.WaitHandle.WaitOne(75))
+            {
+                if (ended.Task.IsCompleted) throw ended.Task.Result;
+                (pump.Strength, pump.Gain) = r.Levels();
+                var s = pump.Status();
+                if (s.error != null) throw s.error;
+                double budget = filter.BlockSamples / 48.0;
+                report(new("送信中", s.ms > budget * .93
+                    ? "処理負荷が高くなっています。音切れが続くと送信を停止します。"
+                    : "Discord の入力デバイスに CABLE Output を選んでください。",
+                    s.input, s.output, s.ms, s.gaps, true));
+            }
+        }
+        finally
+        {
+            pump.Silence();
+            capture.StopRecording();
+            render.Stop();
+        }
+    }
+
+    private sealed class Sink(AudioPump pump) : IWaveProvider
+    {
+        public WaveFormat WaveFormat => OutputFormat;
+        public int Read(byte[] buffer, int offset, int count)
+        {
+            pump.PullStereo(MemoryMarshal.Cast<byte, float>(buffer.AsSpan(offset, count)));
+            return count;
+        }
+    }
+
+    private static void Record(MMDevice mic, float[] dest, bool voice, Action<Update> report, CancellationToken stop)
+    {
+        using var capture = Capture(mic);
+        var ended = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int pos = 0;
+        float peak = 0;
+        capture.DataAvailable += (_, e) =>
+        {
+            var samples = MemoryMarshal.Cast<byte,float>(e.Buffer.AsSpan(0, e.BytesRecorded));
+            int count = Math.Min(dest.Length - pos, samples.Length);
+            if (count == 0) return;
+            samples[..count].CopyTo(dest.AsSpan(pos));
+            float p = 0;
+            for (int i = 0; i < count; i++) p = Math.Max(p, Math.Abs(samples[i]));
+            Volatile.Write(ref peak, p);
+            Volatile.Write(ref pos, pos + count);
+            if (pos == dest.Length) ended.TrySetResult(null);
+        };
+        capture.RecordingStopped += (_, e) => ended.TrySetResult(e.Exception ?? new IOException("録音が中断されました。"));
+        var timer = Stopwatch.StartNew();
+        capture.StartRecording();
+        while (!ended.Task.IsCompleted)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (timer.Elapsed.TotalSeconds > 9) throw new TimeoutException("音声が届きません。マイクの接続とアクセス許可を確認してください。");
+            double left = (dest.Length - Volatile.Read(ref pos)) / (double)Rate;
+            report(new(voice ? "声を登録中" : "試聴用に録音中",
+                $"あと {left:F1} 秒　「今日はいい天気です。マイクのテストをしています。」", Volatile.Read(ref peak)));
+            stop.WaitHandle.WaitOne(65);
+        }
+        capture.StopRecording();
+        if (ended.Task.Result is Exception ex) throw ex;
+    }
+
+    // Capture is disposed before playback and no audio is routed to the cable.
+    private static void Test(MMDevice mic, MMDevice speaker, IFilter filter, Request r,
+        Action<Update> report, CancellationToken stop)
+    {
+        int n = filter.BlockSamples;
+        const int seconds = 4;
+        float[] x = new float[seconds * Rate];
+        float[] y = new float[x.Length + 2 * n + 4800 / n * n];
+        byte[] stereo = new byte[y.Length * 8];
+        try
+        {
+            Record(mic, x, false, report, stop);
+            float[] pad = new float[n];
+            long start = Stopwatch.GetTimestamp();
+            for (int i = 0; i < y.Length; i += n)
+            {
+                stop.ThrowIfCancellationRequested();
+                if (i % (Rate / 5) == 0)
+                    report(new("処理中", $"試聴用に音声を処理しています。{i * 100 / y.Length}%"));
+                filter.Process(i < x.Length ? x.AsSpan(i,n) : pad, y.AsSpan(i,n), r.Strength, r.Gain);
+            }
+            double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds * n / y.Length;
+            var samples = MemoryMarshal.Cast<byte,float>(stereo.AsSpan());
+            for (int i = 0; i < y.Length; i++) samples[2*i] = samples[2*i+1] = y[i];
+            using var stream = new RawSourceWaveStream(new MemoryStream(stereo), OutputFormat);
+            using var player = Player(speaker);
+            var ended = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            player.PlaybackStopped += (_, e) => ended.TrySetResult(e.Exception);
+            player.Init(stream);
+            stop.ThrowIfCancellationRequested();
+            report(new("試聴中", $"処理後の音声を再生しています。平均 {ms:F1} ms / {n/48} ms", TimeMs: ms));
+            player.Play();
+            long clock = Environment.TickCount64;
+            while (!ended.Task.IsCompleted && !stop.WaitHandle.WaitOne(60))
+                if (Environment.TickCount64 - clock > 9000) throw new TimeoutException("再生先を確認してください。");
+            stop.ThrowIfCancellationRequested();
+            if (ended.Task.Result is Exception ex) throw ex;
+        }
+        finally { Array.Clear(x); Array.Clear(y); Array.Clear(stereo); }
+    }
+}

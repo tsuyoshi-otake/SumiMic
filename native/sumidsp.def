@@ -1,0 +1,10 @@
+LIBRARY sumidsp
+EXPORTS
+    sm_pack
+    sm_mirror
+    sm_fft960
+    sm_dpdf_ola
+    sm_vox_ola
+    sm_down3
+    sm_up3
+    sm_mix

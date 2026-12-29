@@ -1,0 +1,73 @@
+# SumiMic 0.1.0
+
+Windows x64 用のマイク音声処理アプリです。日本語の画面からマイクとモードを選択し、処理後の音声を VB-CABLE 経由で Discord などに渡せます。学習済みモデルは CPU でローカル実行します。
+
+![模擬マイクと仮想ケーブルを選択した画面](docs/SumiMic.png)
+
+## 使い方
+
+1. 配布版の SumiMic-Windows-x64.zip をすべて展開し、SumiMic.exe を起動します。.NET と学習済みモデルは同梱しています。
+2. 物理マイクとモードを選び、「4秒録音して試聴」で確認します。Windows の既定の再生先をヘッドホンにしてください。試聴だけなら仮想ケーブルは不要です。
+3. [VB-Audio 公式サイト](https://vb-audio.com/Cable/) から Windows 用 VB-CABLE を取得します。展開後に VBCABLE_Setup_x64.exe を管理者として実行し、Install Driver を選んで再起動します。すでに導入済みの場合はこの手順を省略できます。
+4. 下表のとおりに接続して「送信を開始」を押します。Discord のマイクテストで音量を確認します。最初は Discord のノイズ抑制をオフにすると効果を比較しやすくなります。
+
+| 設定箇所 | 選ぶデバイス |
+| --- | --- |
+| SumiMic のマイク | 使用する物理マイク |
+| SumiMic の出力先 | CABLE Input |
+| Discord の「音声・ビデオ」→ 入力デバイス | CABLE Output |
+| Windows の既定の出力、Discord の出力 | ヘッドホンなど |
+
+送信中は SumiMic を起動したままにしてください。停止後、直接マイクを使う場合は Discord 側の入力も切り替えます。詳細は [START.txt](START.txt) にあります。配布版は未署名です。DLL の読み込みに失敗した場合は展開漏れと [Visual C++ x64 ランタイム](https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist) を確認してください。
+
+## どちらのモードを使うか
+
+| モード | 用途 | 処理 |
+| --- | --- | --- |
+| 環境音を抑える | タイピングや空調など | [DPDFNet2 48 kHz HR](https://huggingface.co/Ceva-IP/DPDFNet) が10 ms単位で処理。強さ0%では遅延を合わせた原音になります。 |
+| 自分の声を残す | 他の人の話し声 | [VoxLock v2](https://huggingface.co/arbazsiddiqui/voxlock) が登録した声を抽出。内部16 kHz。初期設定は80 ms単位、余力があれば40 msも選べます。 |
+
+VoxLock では静かな場所で4秒間、自分の声を登録します。その中の連続した3秒を使用します。登録音声はアプリのメモリ内に保持し、「削除」と終了時に消去します。試聴の録音もファイルへ保存しません。送信中はケーブルを入力にしている別のアプリにも処理後の音が届きます。周囲の会話が残ったり、本人の声が途切れたりする場合があります。機密性が必要な場面ではマイクをミュートしてください。
+
+画面の処理時間はモデルを含む1ブロックの処理時間です。実際の通話には、音声デバイス、バッファー、仮想ケーブル、Discord での遅延も加わります。処理が追いつかない場合は CPU を使うアプリを減らすか、VoxLock の「負荷優先」や DPDFNet2 を試してください。試聴は録音後にまとめて処理するので、試聴後の平均時間も確認してください。
+
+## 実装
+
+- [native/sumidsp.S](native/sumidsp.S) は Intel 記法の x86-64 アセンブリです。SSE2 で窓掛け、960点の混合基数 FFT、逆変換、両モデルのオーバーラップ加算、96タップ FIR による48↔16 kHz変換、ミックス、クリップ、ピーク検出を処理します。Windows x64 ABI の8関数を sumidsp.dll から呼び出します。
+- [src/Core](src/Core) に C# の推論制御、ストリーム状態、係数テーブル、音量調整、有限長の音声キューがあります。モデル計算には ONNX Runtime 1.32.0 の CPU 実行プロバイダーを使います。2モデルは切り替え式です。
+- [src/Windows](src/Windows) は Avalonia と NAudio WASAPI の共有モードを使います。48 kHz のモノラル入力を処理し、左右に同じ音を出力します。送信先は VB-CABLE に限定し、試聴の際は録音デバイスを閉じた後に既定の再生先に出力します。
+- 推論は専用スレッドで走ります。音声の供給が途切れた部分は無音で埋めます。入力キューのあふれ、モデルの例外、デバイス切断などでは送信を停止します。話者抽出時に未処理のマイク音へ切り替える経路はありません。
+- 依存ライブラリとモデルの出典は [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) を参照してください。仮想デバイス用のドライバーは別途必要です。
+
+## ソースから Windows x64 版をビルドする
+
+.NET SDK 10、Python 3.11 以降、初回のインターネット接続が必要です。Windows PowerShell の例です。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install ziglang==0.14.1
+.\.venv\Scripts\python.exe scripts\build.py
+```
+
+ビルドスクリプトは Hugging Face の固定リビジョンから3ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。次に LLVM でアセンブルして DLL をリンクし、自己完結型の Windows アプリとモデルを dist/SumiMic-Windows-x64.zip にまとめます。配布版の利用には Python、Zig、.NET SDK は不要です。
+
+### テスト
+
+ビルド後に以下を実行します。既定のテストは合成信号と模擬デバイスを使用し、実際のマイクを開きません。
+
+```powershell
+dotnet run --project tests -c Release -- models
+dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts=
+```
+
+Linux x86-64 では Python 環境に同じ ziglang を入れ、.NET SDK 10、GCC、binutils、bash と日本語フォントを用意します。
+
+```bash
+python scripts/models.py
+bash scripts/native.sh
+bash scripts/test-win64.sh models
+dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts=
+python scripts/build.py
+```
+
+test-win64.sh は Windows 用 DLL とテスト対象の機械語セクションをバイト比較し、Microsoft x64 呼び出し規約で DSP と推論のテストを行います。checks-ui は模擬デバイスを使った画面操作と、build/screen.png、build/voice.png の描画を行います。テスト方法と動作確認の範囲は [VERIFICATION.md](VERIFICATION.md) にまとめています。

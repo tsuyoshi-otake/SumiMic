@@ -1,0 +1,36 @@
+SumiMic 0.1.0 third-party components
+
+DPDFNet2 48 kHz HR, Ceva-IP (Apache License 2.0)
+https://github.com/ceva-ip/DPDFNet
+https://huggingface.co/Ceva-IP/DPDFNet/tree/dd6818d00f50c836fed43a6243ebe49116de5964/onnx
+The distribution includes the unmodified ONNX model dpdfnet2_48khz_hr.onnx.
+SumiMic implements the streaming interface, STFT and overlap-add in C# and x86-64 assembly.
+See Apache-2.0.txt.
+
+VoxLock v2, Copyright 2026 Arbaz Siddiqui (Apache License 2.0)
+https://github.com/arbazsiddiqui/voxlock
+https://huggingface.co/arbazsiddiqui/voxlock/tree/2413b292bc2c337bfc19a9802aaf3e011e68e9c4/onnx/v2
+The distribution includes unmodified enroll.onnx and chunk_int8.onnx.
+SumiMic adapts the streaming inference and synthesis procedure to C# and x86-64 assembly.
+See Apache-2.0.txt and VoxLock-NOTICE.txt for the original notice.
+No demo recordings, training data or web demo are included.
+
+Microsoft.ML.OnnxRuntime 1.32.0 and managed bindings (MIT)
+https://github.com/microsoft/onnxruntime
+.NET runtime (MIT) and System.Numerics.Tensors 9.0.0 (MIT)
+https://github.com/dotnet/runtime
+Their license and third-party notices accompany the Windows build.
+
+Avalonia UI 11.3.24 (MIT, Copyright 2013-2026 The AvaloniaUI Project)
+https://github.com/AvaloniaUI/Avalonia
+MicroCom.Runtime (MIT, Nikita Tsukanov)
+https://github.com/kekekeks/MicroCom
+Avalonia.Angle.Windows.Natives (BSD-style license)
+https://github.com/google/angle
+SkiaSharp 2.88.9 and HarfBuzzSharp 8.3.1.1 (MIT and bundled third-party notices)
+https://github.com/mono/SkiaSharp
+NAudio.Core and NAudio.Wasapi 2.2.1 (MIT, Copyright 2023 Mark Heath)
+https://github.com/naudio/NAudio
+
+VB-CABLE is a separate virtual audio driver by VB-Audio Software.
+Neither the driver nor Discord is included. SumiMic is an independent project.

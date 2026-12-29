@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ApplicationIcon>App.ico</ApplicationIcon>
+    <Version>0.1.0</Version>
+    <Product>SumiMic</Product>
+    <Description>Discord 用のマイクノイズ除去</Description>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/SumiMic.Core.csproj" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="Avalonia.Win32" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Skia" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
+    <AvaloniaResource Include="App.ico" />
+    <None Include="../../build/sumidsp.dll" Link="sumidsp.dll" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../models/*.onnx" Link="models/%(Filename)%(Extension)" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,97 @@
+using System.Diagnostics;
+using SumiMic.Core;
+
+static class StreamChecks
+{
+    private sealed class HalfLevel(bool fail = false) : IFilter
+    {
+        public int BlockSamples => 480;
+        public int Calls;
+        public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain)
+        {
+            if (fail) throw new InvalidOperationException("simulated inference error");
+            for (int i = 0; i < input.Length; i++) output[i] = input[i] * .5f * gain;
+            Interlocked.Increment(ref Calls);
+            return 0;
+        }
+        public void Dispose() { }
+    }
+
+    static void Require(bool ok, string why)
+    {
+        if (!ok) throw new Exception(why);
+    }
+
+    public static void Run(float[] input)
+    {
+        var y = new float[960];
+        using (var filter = new HalfLevel())
+        using (var pump = new AudioPump(filter, 1, 1))
+        {
+            pump.Push(input.AsSpan(0, 240));
+            pump.PullStereo(y);
+            Require(y.All(x => x == 0), "startup silence");
+            pump.Push(input.AsSpan(240, 1680));
+            for (int j = 0; j < 27; j++)
+            {
+                Require(SpinWait.SpinUntil(() => Volatile.Read(ref filter.Calls) >= j + 4, 2000), "worker lag");
+                pump.PullStereo(y);
+                for (int i = 0; i < 480; i++)
+                    Require(y[i*2] == y[i*2+1] && y[i*2] == .5f * input[480*j+i], "stereo routing");
+                pump.Push(input.AsSpan(480*(j+4), 480));
+            }
+            pump.Silence();
+            pump.PullStereo(y);
+            Require(y.All(x => x == 0), "stop silence");
+        }
+        foreach (string mode in new[] { "exception", "overflow", "invalid" })
+        {
+            using var filter = new HalfLevel(mode == "exception");
+            using var pump = new AudioPump(filter, 1, 1);
+            if (mode == "invalid") pump.Push([float.NaN]);
+            else pump.Push(input.AsSpan(0, mode == "overflow" ? 4801 : 480));
+            Require(SpinWait.SpinUntil(() => pump.Status().error != null, 2000), mode);
+            Array.Fill(y, 1);
+            pump.PullStereo(y);
+            Require(y.All(x => x == 0), "silence on " + mode);
+        }
+        Console.WriteLine("Worker, stereo FIFO wrap, overload, stop and error silence OK");
+    }
+
+    // Same FIR coefficients, block and history as the SSE2 path.
+    private static void Scalar(float[] input, float[] output, float[] history)
+    {
+        input.CopyTo(history, 95);
+        var taps = Converter3.LowPass;
+        for (int i = 0; i < output.Length; i++)
+        {
+            float v = 0;
+            for (int j = 0; j < taps.Length; j++) v += taps[j] * history[2+3*i+j];
+            output[i] = v;
+        }
+        Array.Copy(history, input.Length, history, 0, 95);
+    }
+
+    public static void Benchmark(float[] signal)
+    {
+        var x = signal[..1920];
+        float[] a = new float[640], b = new float[640], h = new float[2015];
+        var model = new Converter3(x.Length);
+        for (int i = 0; i < 300; ++i) { Scalar(x,a,h); model.Down(x,b); }
+        Require(a.Zip(b).All(p=>Math.Abs(p.First-p.Second) < 2e-7), "FIR vs scalar");
+        static double Us(Action run)
+        {
+            double[] values = new double[5];
+            for (int i = 0; i < values.Length; i++)
+            {
+                var watch = Stopwatch.StartNew();
+                for (int j = 0; j < 600; j++) run();
+                values[i] = watch.Elapsed.TotalMicroseconds / 600;
+            }
+            Array.Sort(values);
+            return values[2];
+        }
+        double scalar = Us(() => Scalar(x,a,h)), asm = Us(() => model.Down(x,b));
+        Console.WriteLine($"FIR 48 -> 16 kHz, 40 ms block: scalar C# {scalar:F2} us, SSE2 {asm:F2} us, ratio {scalar/asm:F2}x");
+    }
+}
