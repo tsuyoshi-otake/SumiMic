@@ -62,10 +62,10 @@ Windows で Teams と Discord の両方から選べる独立した録音デバ�
 
 | モード | 用途 | 処理 |
 | --- | --- | --- |
-| 環境音を抑える | 打鍵音や空調音を抑えたいとき | [DPDFNet2 48 kHz HR](https://huggingface.co/Ceva-IP/DPDFNet) が10 ms単位で処理。強さ0%では原音に音量設定だけを適用します。 |
+| 環境音を抑える | 打鍵音や空調音を抑えたいとき | [DPDFNet2 48 kHz HR](https://huggingface.co/Ceva-IP/DPDFNet) が10 ms単位で処理。単独で強さ0%にすると原音に音量設定だけを適用します。 |
 | 自分の声だけを残す | 周囲の人の話し声を抑えたいとき | [VoxLock v2](https://huggingface.co/arbazsiddiqui/voxlock) が登録した声を抽出。内部16 kHz。標準は80 ms、低遅延は40 ms、省CPUは160 msです。 |
 
-[両方オン](src/Core/CombinedFilter.cs) では DPDFNet2 が10 ms単位で環境音を抑え、VoxLock が登録した声を抽出します。音量補正は最後の1回だけです。DPDFNet2 の分だけ約50 msの処理上の遅延が加わり、CPU とメモリ使用量も増えます。音切れや声のこもりが出る場合は「環境音を抑える」をオフにして比較してください。
+[両方オン](src/Core/CombinedFilter.cs) では VoxLock が登録した声を先に抽出し、DPDFNet2 が10 ms単位で残った環境音を抑えます。除去の強さを0%にしても声の抽出は有効です。音量補正は最後の1回だけです。DPDFNet2 の分だけ約50 msの処理上の遅延が加わり、CPU とメモリ使用量も増えます。音切れや声のこもりが出る場合は「環境音を抑える」をオフにして比較してください。
 
 ## 声の登録と保存
 

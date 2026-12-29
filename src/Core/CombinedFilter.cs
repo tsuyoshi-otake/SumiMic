@@ -7,7 +7,7 @@ public sealed class CombinedFilter : IFilter
     private readonly IFilter _noise, _voice;
     private readonly float[] _stage;
     public int BlockSamples => _voice.BlockSamples;
-    public float CorrectionDb => _voice.CorrectionDb;
+    public float CorrectionDb => _noise.CorrectionDb;
 
     public CombinedFilter(string folder, float[] sample, int milliseconds, DspMode mode)
     {
@@ -23,9 +23,16 @@ public sealed class CombinedFilter : IFilter
     public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel = false)
     {
         if (input.Length != BlockSamples || output.Length != BlockSamples) throw new ArgumentException();
+        // Preserve the speaker cues in the original microphone signal. Even
+        // at zero noise reduction, DPDFNet2's delayed dry path is isolated.
+        _voice.Process(input, _stage, 1, 1);
+        float peak = 0;
         for (int i = 0; i < input.Length; i += _noise.BlockSamples)
-            _noise.Process(input.Slice(i, _noise.BlockSamples), _stage.AsSpan(i, _noise.BlockSamples), strength, 1);
-        return _voice.Process(_stage, output, 1, gain, autoLevel);
+        {
+            var source = _stage.AsSpan(i, _noise.BlockSamples);
+            peak = Math.Max(peak, _noise.Process(source, output.Slice(i, source.Length), strength, gain, autoLevel));
+        }
+        return peak;
     }
 
     public void Dispose()

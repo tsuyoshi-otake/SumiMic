@@ -203,15 +203,19 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
         for (int i = 0; i < input.Length; i += n)
         {
             var frame = input.AsSpan(i, n);
+            float strength = i < n * 3 ? .8f : 0f;
+            speaker.Process(frame, stage, 1, 1);
+            float expectedPeak = 0;
             for (int j = 0; j < n; j += 480)
-                noise.Process(frame.Slice(j, 480), stage.AsSpan(j, 480), .8f, 1);
-            speaker.Process(stage, expected, 1, 1.15f, true);
-            combined.Process(frame, frame, .8f, 1.15f, true);
-            Require(frame.SequenceEqual(expected) && combined.CorrectionDb == speaker.CorrectionDb, "combined stages");
+                expectedPeak = Math.Max(expectedPeak, noise.Process(stage.AsSpan(j, 480), expected.AsSpan(j, 480),
+                    strength, 1.15f, true));
+            float peak = combined.Process(frame, frame, strength, 1.15f, true);
+            Require(frame.SequenceEqual(expected) && combined.CorrectionDb == noise.CorrectionDb &&
+                peak == expectedPeak, "combined stages");
         }
         Compare($"Combined {ms}", input);
     }
-    Console.WriteLine("Combined DPDFNet2 + VoxLock at 40, 80 and 160 ms with one final AGC OK");
+    Console.WriteLine("Combined VoxLock + DPDFNet2 at 40, 80 and 160 ms with one final AGC OK");
 }
 if (all && SimdChecks.Modes.Length > 1) Console.WriteLine("All supported DSP modes have bit-identical ONNX output");
 Console.WriteLine("ONNX checks OK");

@@ -202,7 +202,7 @@ public sealed partial class MainWindow : Window
         string? text = Input.SelectedItem == null ? "マイクを接続して「デバイスを再検出」を押してください。"
             : _voice && _sample == null ? "VoxLock を使うには、先に声を登録してください。"
             : Cable.SelectedItem is not Device { NeedsSetup: false } ? "「仮想マイクの準備」から設定してください。試聴はそのまま使えます。"
-            : _voice && _noise ? "環境音を抑えてから声を抽出します。音が途切れたら片方をオフにしてください。"
+            : _voice && _noise ? "声を抽出してから環境音を抑えます。音が途切れたら片方をオフにしてください。"
             : Cable.SelectedItem is Device { Id: UsbAudio.Id } && _audio.ConnectedMic != null
                 ? "仮想マイクは接続済みです。「送信を開始」を押すまで無音です。"
             : "「4秒録音して試聴」で、送信せずに自分の声を確認できます。";
