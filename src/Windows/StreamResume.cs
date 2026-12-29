@@ -9,7 +9,7 @@ namespace SumiMic;
 // Only a confirmed, still-active stream has a record. Never store audio here.
 internal sealed record StreamResume(string InputId, string OutputId, string? UsbId, bool Voice, bool Noise,
     string? ProfileId, int BlockMs, int Strength, int Gain, bool AutoLevel, bool OverlapFocus = false,
-    bool MultiTalker = false)
+    bool MultiTalker = false, bool Unfiltered = false)
 {
     internal static string Profile(float[] sample) =>
         Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(sample.AsSpan())));
@@ -19,7 +19,10 @@ internal sealed record StreamResume(string InputId, string OutputId, string? Usb
         !string.IsNullOrEmpty(OutputId) && output is { NeedsSetup: false } && output.Id == OutputId &&
         (OutputId != UsbAudio.Id || (identity != null && identity.ToString() == UsbId)) &&
         (!MultiTalker || (Voice && !OverlapFocus)) &&
-        (Noise || Voice) && (!Voice || (savedVoice != null && Profile(savedVoice) == ProfileId)) &&
+        (!OverlapFocus || Voice) &&
+        // Older or invalid all-off records never grant permission to send raw audio.
+        (Unfiltered ? !Noise && !Voice && ProfileId == null : Noise || Voice) &&
+        (!Voice || (savedVoice != null && Profile(savedVoice) == ProfileId)) &&
         BlockMs is 40 or 80 or 160 && Strength is >= 0 and <= 100 && Gain is >= 0 and <= 150;
 }
 

@@ -1,4 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 
 namespace SumiMic;
@@ -110,25 +113,53 @@ public sealed partial class MainWindow
         NoticeBox.IsVisible = message.Length > 0;
     }
 
-    private bool IdleForUpdate => !_closing && !_closed && !_loading && _current == null &&
-        !_dialog && (_sample == null || _saved);
+    internal Func<CancellationToken, Task<ReleaseAsset?>> CheckRelease { get; init; } = ReleaseUpdater.Check;
+    internal Func<ReleaseAsset, IProgress<int>, Func<bool>, bool, CancellationToken, Task> InstallRelease { get; init; }
+        = ReleaseUpdater.DownloadAndStart;
+
+    private async Task<bool> ConfirmLiveUpdate(Version version)
+    {
+        var prompt = new Window
+        {
+            Title = "SumiMic の更新", Icon = Icon, Width = 410, SizeToContent = SizeToContent.Height,
+            CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var later = new Button { Name = "Later", Content = "あとで", IsCancel = true };
+        var install = new Button { Name = "Install", Content = "更新して再起動", Classes = { "primary" } };
+        later.Click += (_, _) => prompt.Close(false);
+        install.Click += (_, _) => prompt.Close(true);
+        prompt.Content = new StackPanel
+        {
+            Margin = new Thickness(22), Spacing = 14,
+            Children =
+            {
+                new TextBlock { Text = $"SumiMic {version} に更新しますか？", FontSize = 17, FontWeight = FontWeight.SemiBold },
+                new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = "ダウンロード中も送信を続けます。更新のために再起動すると、仮想マイクが一時的に切断されます。通話アプリのマイクをミュートしてください。"
+                        + (_resumeEnabled ? "自動再開がオンの場合、同じ設定で送信を再開します。" : "更新後は手動で送信を再開してください。")
+                },
+                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 10, Children = { later, install } }
+            }
+        };
+        _dialog = true;
+        try { return await prompt.ShowDialog<bool>(this); }
+        finally { _dialog = false; }
+    }
 
     private async Task Update(bool manual)
     {
-        if (_closed || _updating || (!manual && !DesktopSettings.Read("CheckUpdates", true))) return;
-        if (manual && !IdleForUpdate)
-        {
-            NotifyUser(_sample != null && !_saved ? "更新前に、一時登録した声を保存または削除してください。"
-                : "音声処理を停止してから更新してください。");
-            return;
-        }
+        if (_closed || _closing || _updating || (!manual && !DesktopSettings.Read("CheckUpdates", true))) return;
+        if (manual && (_loading || _dialog || (_current != null && !Streaming))) return;
         _updating = true;
         UpdateNow.IsEnabled = false;
         if (manual) NotifyUser("GitHub で最新バージョンを確認しています。");
         try
         {
             var token = _lifetime.Token;
-            var asset = await ReleaseUpdater.Check(token);
+            var asset = await CheckRelease(token);
             if (_closed) return;
             _updateAvailable = asset != null;
             UpdateNow.Classes.Set("chosen", _updateAvailable);
@@ -137,23 +168,38 @@ public sealed partial class MainWindow
                 if (manual) NotifyUser($"最新版を使用しています。SumiMic {ReleaseUpdater.Current}");
                 return;
             }
-            bool CanApply() => IdleForUpdate && (manual || (!IsVisible && DesktopSettings.Read("CheckUpdates", true)
-                && DesktopSettings.Read("AutoInstall")));
-            if (!CanApply())
+            if (_sample != null && !_saved)
             {
-                NotifyUser($"SumiMic {asset.Version} が利用できます。待機中に「アップデート」を押してください。");
+                NotifyUser($"SumiMic {asset.Version} が利用できます。更新前に、一時登録した声を保存または削除してください。");
                 return;
             }
+            // Consent applies only to this live send. Starting a different one
+            // while downloading must never cause an unannounced interruption.
+            var approved = manual && Streaming ? _live : null;
+            bool CanApply() => !_closing && !_closed && !_loading && !_dialog && !_switching &&
+                (_sample == null || _saved) && (_current == null || (Streaming && _live == approved)) &&
+                (manual || (!IsVisible && DesktopSettings.Read("CheckUpdates", true) && DesktopSettings.Read("AutoInstall")));
+            if (!CanApply())
+            {
+                NotifyUser($"SumiMic {asset.Version} が利用できます。「アップデート」から更新できます。");
+                return;
+            }
+            if (approved != null && !await ConfirmLiveUpdate(asset.Version))
+            {
+                NotifyUser("更新を見送りました。「アップデート」からいつでも更新できます。");
+                return;
+            }
+            if (!CanApply()) throw new InvalidOperationException();
             var progress = new Progress<int>(n =>
             {
                 if (_updating) NotifyUser($"SumiMic {asset.Version} をダウンロード中　{n}%　確認後にアプリを再起動します。");
             });
-            await ReleaseUpdater.DownloadAndStart(asset, progress, CanApply, !IsVisible, token);
+            await InstallRelease(asset, progress, CanApply, !IsVisible, token);
             ExitApp();
         }
         catch (InvalidOperationException)
         {
-            NotifyUser("更新を保留しました。待機中にもう一度お試しください。");
+            NotifyUser("音声の状態が変わったため更新を保留しました。もう一度お試しください。");
         }
         catch (Exception ex)
         {
@@ -164,7 +210,7 @@ public sealed partial class MainWindow
         finally
         {
             _updating = false;
-            if (!_closed) UpdateNow.IsEnabled = !_loading && _current == null;
+            if (!_closed) UpdateNow.IsEnabled = !_loading && (_current == null || Streaming);
         }
     }
 }

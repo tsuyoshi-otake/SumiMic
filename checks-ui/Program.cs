@@ -4,11 +4,18 @@ using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using SumiMic;
 using SumiMic.Core;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
+if (args is ["--check-live"])
+{
+    LiveChecks.Run();
+    LiveChecks.Models();
+    return;
+}
 if (args is ["--check-profile", var directory])
 {
     ReleaseChecks.WindowsProfile(directory);
@@ -49,6 +56,7 @@ Assert(WindowsAudio.IsCable("CABLE Input (VB-Audio Virtual Cable)") &&
        !WindowsAudio.IsCable("ヘッドホン (Realtek Audio)") &&
        !WindowsAudio.IsCable("Virtual Cable"), "cable filter");
 PreviewChecks.Run();
+LiveChecks.Run();
 var io = new FakeAudio();
 var store = new MemoryVoice();
 var w = new MainWindow(io, store);
@@ -80,7 +88,9 @@ Assert(w.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark, "dark by defa
 Assert(!preview.IsEnabled && start.Content?.ToString() == "声を4秒登録" &&
     B("VoiceMode").Classes.Contains("chosen") && !B("NoiseMode").Classes.Contains("chosen"), "voice only by default");
 Click("VoiceMode");
-Assert(!preview.IsEnabled && B("VoiceMode").Classes.Contains("chosen"), "cannot disable all filters");
+Assert(preview.IsEnabled && !B("VoiceMode").Classes.Contains("chosen") &&
+    Find<TextBlock>("RawHint").IsVisible && !Find<Grid>("LevelOptions").IsVisible, "unfiltered without enrollment");
+Click("Bypass");
 Click("NoiseMode");
 Assert(B("VoiceMode").Classes.Contains("chosen") && !preview.IsEnabled, "dual mode needs enrollment");
 Click("VoiceMode");
@@ -190,11 +200,11 @@ Assert(DesktopSettings.ResolveSeparation(null, null) == VoiceSeparation.MultiTal
     DesktopSettings.ResolveSeparation(null, 1) == VoiceSeparation.Focus &&
     DesktopSettings.ResolveSeparation(0, 1) == VoiceSeparation.Standard &&
     DesktopSettings.ResolveSeparation(2, 0) == VoiceSeparation.MultiTalker, "preserve explicit choices");
-Assert(!focus.IsEnabled && focus.SelectedIndex == 2 && io.Last.Separation == VoiceSeparation.MultiTalker &&
-    !io.Last.ReduceNoise && !B("UpdateNow").IsEnabled && preview.Content?.ToString() == "4秒録音して比較",
-    "multi-talker default, no focus change or update during call");
-Assert(!picker.IsEnabled && io.Last.Processing == expectedChoice, "DSP locked during stream");
-Assert(!preview.IsEnabled && !B("VoiceMode").IsEnabled && Find<Slider>("Gain").IsEnabled, "lock controls");
+Assert(focus.IsEnabled && focus.SelectedIndex == 2 && io.Last.Separation == VoiceSeparation.MultiTalker &&
+    !io.Last.ReduceNoise && B("UpdateNow").IsEnabled && preview.Content?.ToString() == "4秒録音して比較",
+    "multi-talker default, live focus and update");
+Assert(picker.IsEnabled && io.Last.Processing == expectedChoice, "live DSP");
+Assert(!preview.IsEnabled && B("VoiceMode").IsEnabled && Find<Slider>("Gain").IsEnabled, "live controls");
 Assert(Find<TextBlock>("Timing").Text!.Contains("/ 80 ms　再生待ち 65 ms"), "block budget and playback queue");
 Assert(agc.IsEnabled && io.Last.AutoLevel && Find<TextBlock>("AutoValue").Text!.Contains("dB"), "live correction");
 Shot("voice");
@@ -204,6 +214,11 @@ agc.IsChecked = true;
 Assert(io.Last.Levels().autoLevel, "live automatic");
 Find<Slider>("Gain").Value = 125;
 Assert(io.Last.Levels().gain == 1.25f, "live gain");
+Click("Bypass");
+Until(() => io.Last!.Unfiltered && Find<TextBlock>("StateLabel").Text!.Contains("フィルターなし"));
+Assert(B("SaveHiddenVoice").IsVisible && B("SaveHiddenVoice").IsEnabled, "unsaved profile still accessible");
+Click("Bypass");
+Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
 Click("Start");
 Until(() => preview.IsEnabled);
 var blocks = Find<ComboBox>("Block");
@@ -347,8 +362,8 @@ void Launch(bool cable = false, bool noInput = false, bool fail = false, bool pr
     w = new MainWindow(io, store, memory);
     w.Show();
 }
-bool Live() => Find<TextBlock>("StateLabel").Text == "送信中";
-bool Idle() => B("Refresh").IsEnabled;
+bool Live() => Find<TextBlock>("StateLabel").Text?.StartsWith("送信中") == true;
+bool Idle() => B("Refresh").IsEnabled && !B("Start").Classes.Contains("stopping");
 void Quit()
 {
     w.Close();
@@ -513,6 +528,110 @@ else
 }
 Console.WriteLine("Live resume, explicit stop, opt-out, profile, exact devices, gain, mute, dual filtering and failed startup OK");
 
+// A fresh raw send is explicit, can be resumed muted, and never opens a profile.
+Launch(cable:true);
+Until(Idle);
+Click("Bypass");
+Click("Preview");
+Until(Idle);
+Assert(io.Last is { Job:Job.Test, Unfiltered:true, Voice:null }, "raw preview");
+Click("Start");
+Until(Live);
+Click("VoiceMode");
+Assert(io.Last!.Unfiltered && Find<TextBlock>("Notice").Text!.Contains("登録が必要"), "no false indication of isolation");
+Find<Slider>("Gain").Value = 0;
+Quit();
+var raw = memory.Last!;
+Assert(raw is { Voice:false, Noise:false, Gain:0, Unfiltered:true, ProfileId:null } &&
+       !((raw with { Unfiltered = false }).Matches(new("mic",""), new(UsbAudio.Id,""), mockId, null)),
+    "only explicitly unfiltered records can resume");
+Launch(cable:true);
+Until(Live);
+Assert(io.Last is {Unfiltered:true, Gain:0} && Find<TextBlock>("RawHint").IsVisible, "raw restart stays muted");
+Click("Start");
+Until(Idle);
+Quit();
+
+store.Save(new VoiceProfile("mic", Enumerable.Repeat(.14f, 48000).ToArray()));
+int checks = 0, installs = 0;
+var download = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+io = new FakeAudio { Installed = true, Cable = true };
+io.SetIdentity(mockId);
+w = new MainWindow(io, store, memory)
+{
+    CheckRelease = _ => Task.FromResult<ReleaseAsset?>(++checks == 1 ? null :
+        new ReleaseAsset(new Version(1,2,3), "fixture", "", 1, "")),
+    InstallRelease = async (_, _, allowed, _, _) =>
+    {
+        ++installs;
+        await download.Task;
+        if (!allowed()) throw new InvalidOperationException();
+    }
+};
+w.Show();
+Until(Idle);
+Click("NoiseMode");
+Click("Start");
+Until(Live);
+Click("Bypass");
+Until(Live);
+Assert(io.Last is {Unfiltered:true, Voice:null} && memory.Last is {Unfiltered:true} && io.Streams == 1,
+    "turn off both at once without stopping");
+Shot("unfiltered");
+Click("Bypass");
+Until(Live);
+Assert(io.Last is {Isolate:true, ReduceNoise:true} && memory.Last is {Voice:true, Noise:true, Unfiltered:false},
+    "both filters restored");
+Click("VoiceMode");
+Until(Live);
+Assert(io.Last is {Isolate:false, ReduceNoise:true}, "noise only");
+Click("NoiseMode");
+Until(Live);
+Assert(io.Last!.Unfiltered, "disable last filter");
+Click("VoiceMode");
+Find<ComboBox>("Block").SelectedIndex = 1;
+Find<ComboBox>("Separation").SelectedIndex = 1;
+Find<ComboBox>("SimdPicker").SelectedIndex = 1;
+Find<ComboBox>("Input").SelectedIndex = 0;
+Find<ComboBox>("Cable").SelectedIndex = 1;
+Until(Live);
+Assert(io.Last is {Isolate:true, ReduceNoise:false, InputId:"webcam", OutputId:"vb",
+    BlockMs:40, Separation:VoiceSeparation.Focus} && io.Last.Processing != DspMode.Auto &&
+    memory.Last is {Voice:true, Noise:false, OverlapFocus:true, InputId:"webcam", OutputId:"vb", BlockMs:40} &&
+    io.Streams == 1 && io.Connections == 1, "rapid edits apply only newest route, DSP, speaker model and block");
+Click("Refresh");
+Until(() => B("Refresh").IsEnabled);
+Assert(Live() && io.Streams == 1 && Find<ComboBox>("Cable").SelectedIndex == 1, "refresh does not restart or substitute");
+Click("UpdateNow");
+Until(() => B("UpdateNow").IsEnabled);
+Assert(Live() && checks == 1 && installs == 0 && Find<TextBlock>("Notice").Text!.Contains("最新版"), "live check");
+void UpdateDecision(string name)
+{
+    Click("UpdateNow");
+    Until(() => w.OwnedWindows.Any(x => x.Title == "SumiMic の更新"));
+    var window = w.OwnedWindows.Single(x => x.Title == "SumiMic の更新");
+    window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name)
+        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+}
+UpdateDecision("Later");
+Until(() => B("UpdateNow").IsEnabled);
+Assert(Live() && installs == 0, "defer update while sending");
+UpdateDecision("Install");
+Until(() => installs == 1);
+Assert(Live() && !B("UpdateNow").IsEnabled, "download keeps stream active");
+Click("Start");
+Until(Idle);
+Click("Start");
+Until(Live);
+download.SetResult();
+Until(() => B("UpdateNow").IsEnabled);
+Assert(Live() && w.IsVisible && Find<TextBlock>("Notice").Text!.Contains("保留"), "never interrupt a new call");
+UpdateDecision("Install");
+Until(() => !w.IsVisible);
+Assert(installs == 2 && memory.Last is { Voice:true, Noise:false, OverlapFocus:true, OutputId:"vb" },
+    "confirmed upgrade exits with active settings armed");
+Console.WriteLine("Live bypass, restoration, rapid configuration, refresh, mute, resume, live update guards and restart OK");
+
 sealed class MemoryResume : IResumeStore
 {
     internal StreamResume? Last;
@@ -556,9 +675,19 @@ sealed class FakeAudio : IAudio
                 return null;
             }
             if (r.OutputId == UsbAudio.Id) ConnectedMic = "マイク (2- SumiMic)";
-            report(new("送信中", "Discord / Teams のマイクに SumiMic を選んでください。", .29f,.13f, 48.5,0,true,3.2f,65,r.Isolate ? r.BlockMs : 10));
-            while (!stop.WaitHandle.WaitOne(15))
-                if (Disconnect) throw new IOException("test disconnect");
+            while (!stop.IsCancellationRequested)
+            {
+                var next = r.Live!.Current;
+                Last = next;
+                report(next.Unfiltered
+                    ? new("送信中", "フィルターなしで送信中です。周囲の声や環境音も届きます。", .29f, .29f, .01, 0, true, 0, 20, 10, next)
+                    : new("送信中", "Discord / Teams のマイクに SumiMic を選んでください。", .29f,.13f, 48.5,0,true,3.2f,65,
+                        next.Isolate ? next.BlockMs : 10, next));
+                do
+                {
+                    if (Disconnect) throw new IOException("test disconnect");
+                } while (!stop.WaitHandle.WaitOne(10) && ReferenceEquals(next, r.Live.Current));
+            }
         }
         return null;
     }

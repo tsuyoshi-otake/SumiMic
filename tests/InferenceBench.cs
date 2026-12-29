@@ -38,6 +38,7 @@ static class InferenceBench
         var output = new float[160 * 48];
         (string Name, Func<IFilter> Create)[] cases =
         [
+            ("raw", () => new Passthrough()),
             ("noise", () => new DpdfNet(folder)),
             ("voice", () => new VoxLock(folder, voice, 80)),
             ("multi", () => new VoxLock(folder, voice, 80, separation: VoiceSeparation.MultiTalker)),
@@ -48,7 +49,7 @@ static class InferenceBench
             ("both", () => new CombinedFilter(folder, voice, 40, DspMode.Auto))
         ];
         using var process = Process.GetCurrentProcess();
-        Console.WriteLine($"Synthetic 48 kHz, AGC on, DSP {DspSupport.Name(DspMode.Auto)}, logical CPUs {Environment.ProcessorCount}");
+        Console.WriteLine($"Synthetic 48 kHz, AGC on except raw, DSP {DspSupport.Name(DspMode.Auto)}, logical CPUs {Environment.ProcessorCount}");
         for (int round = 0; round < 3; round++)
         for (int i = 0; i < cases.Length; i++)
         {
@@ -61,14 +62,17 @@ static class InferenceBench
             process.Refresh();
             var startCpu = process.TotalProcessorTime;
             long start = Stopwatch.GetTimestamp();
+            // Make the inexpensive bypass path long enough for the Windows CPU timer.
+            int repeats = test.Name == "raw" ? 1000 : 1;
+            for (int repeat = 0; repeat < repeats; repeat++)
             for (int offset = 0; offset < input.Length; offset += n)
                 filter.Process(input.AsSpan(offset, n), output.AsSpan(0, n), 1, 1, true);
             double wall = Stopwatch.GetElapsedTime(start).TotalSeconds;
             process.Refresh();
             double cpu = (process.TotalProcessorTime - startCpu).TotalSeconds;
             if (!output.All(float.IsFinite)) throw new InvalidDataException("Non-finite filter output");
-            double seconds = input.Length / 48000.0;
-            Console.WriteLine(FormattableString.Invariant($"CPU pass={round + 1} mode={test.Name} block={n / 48} cpu_s_per_s={cpu / seconds:F4} wall_s_per_s={wall / seconds:F4}"));
+            double seconds = repeats * input.Length / 48000.0;
+            Console.WriteLine(FormattableString.Invariant($"CPU pass={round + 1} mode={test.Name} block={n / 48} cpu_s_per_s={cpu / seconds:F6} wall_s_per_s={wall / seconds:F6}"));
         }
     }
 

@@ -49,14 +49,25 @@ internal static class ReleaseUpdater
         var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (response.IsSuccessStatusCode && response.RequestMessage?.RequestUri?.Scheme == "https") return response;
         response.Dispose();
-        throw new HttpRequestException();
+        throw new HttpRequestException(null, null, response.StatusCode);
+    }
+
+    private static async Task<HttpResponseMessage> GetLatest(CancellationToken token)
+    {
+        try { return await Get(Latest, token); }
+        catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.BadGateway
+            or System.Net.HttpStatusCode.ServiceUnavailable or System.Net.HttpStatusCode.GatewayTimeout)
+        {
+            await Task.Delay(1000, token);
+            return await Get(Latest, token);
+        }
     }
 
     internal static async Task<ReleaseAsset?> Check(CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
-        using var response = await Get(Latest, deadline.Token);
+        using var response = await GetLatest(deadline.Token);
         await response.Content.LoadIntoBufferAsync(2_000_000, deadline.Token);
         using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(deadline.Token));
         return Parse(json.RootElement, Current);

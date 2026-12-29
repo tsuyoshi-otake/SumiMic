@@ -39,7 +39,7 @@
               <TextBlock Foreground="{DynamicResource MeterLabel}" FontSize="12" Text="マイク"/>
               <ProgressBar Grid.Column="1" VerticalAlignment="Center" x:Name="InLevel" Foreground="{DynamicResource MeterInput}"/>
               <TextBlock Grid.Column="2" Foreground="White" FontSize="12" HorizontalAlignment="Right" x:Name="InDb" Text="−∞ dB"/>
-              <TextBlock Grid.Row="1" Foreground="{DynamicResource MeterLabel}" FontSize="12" Text="処理後"/>
+              <TextBlock Grid.Row="1" Foreground="{DynamicResource MeterLabel}" FontSize="12" Text="出力"/>
               <ProgressBar Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" x:Name="OutLevel" Foreground="{DynamicResource MeterOutput}"/>
               <TextBlock Grid.Row="1" Grid.Column="2" Foreground="White" FontSize="12" HorizontalAlignment="Right" x:Name="OutDb" Text="−∞ dB"/>
             </Grid>
@@ -63,8 +63,9 @@
         <Border Classes="card">
           <StackPanel Spacing="10">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="heading" Text="ノイズ除去モード"/>
-              <TextBlock Grid.Column="1" Classes="muted" VerticalAlignment="Center" Text="両方オンにできます"/>
+              <TextBlock x:Name="FilterTitle" Classes="heading" VerticalAlignment="Center" Text="ノイズ除去モード"/>
+              <Button x:Name="Bypass" Grid.Column="1" FontSize="13" Padding="12,5" Content="フィルターをオフ"
+                      ToolTip.Tip="自動音量調整も止まり、周囲の声や環境音を含めて送信します。もう一度押すと元のモードに戻ります。"/>
             </Grid>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
               <Button x:Name="NoiseMode" Classes="mode" AutomationProperties.Name="環境音を抑える DPDFNet2">
@@ -82,6 +83,7 @@
                 </Grid>
               </Button>
             </Grid>
+            <Button x:Name="SaveHiddenVoice" IsVisible="False" Classes="link" Content="一時登録した声をこのPCに保存"/>
             <Grid x:Name="NoiseOptions" IsVisible="False" ColumnDefinitions="92,*,62">
               <TextBlock VerticalAlignment="Center" Text="除去の強さ"/>
               <Slider x:Name="Strength" Grid.Column="1" Value="100" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="除去の強さ"/>
@@ -110,7 +112,9 @@
                 </ComboBox>
               </Grid>
             </StackPanel>
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <TextBlock x:Name="RawHint" IsVisible="False" TextWrapping="Wrap" Foreground="{DynamicResource InfoInk}"
+                       Text="周囲の声や環境音も届きます。自動音量調整はオフです。出力音量は変更できます。"/>
+            <Grid x:Name="LevelOptions" ColumnDefinitions="Auto,*" ColumnSpacing="8">
               <CheckBox x:Name="AutoLevel" IsChecked="True" Content="音量を自動調整" FontSize="14"
                         ToolTip.Tip="声の大小をそろえ、急な大音量を抑えます。出力音量は補正後の音に適用されます。"/>
               <TextBlock x:Name="AutoValue" Grid.Column="1" Classes="muted" HorizontalAlignment="Right"

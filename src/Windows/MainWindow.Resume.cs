@@ -27,6 +27,7 @@ public sealed partial class MainWindow
 
     private void RestoreStream(StreamResume last)
     {
+        _resuming = true;
         Modes(last.Noise, last.Voice);
         if (last.Voice) Separation.SelectedIndex = (int)(last.MultiTalker ? VoiceSeparation.MultiTalker :
             last.OverlapFocus ? VoiceSeparation.Focus : VoiceSeparation.Standard);
@@ -34,7 +35,6 @@ public sealed partial class MainWindow
         Strength.Value = last.Strength;
         Gain.Value = last.Gain;
         AutoLevel.IsChecked = last.AutoLevel;
-        _resuming = true;
     }
 
     private void ResumeChanged(bool enabled)
@@ -53,7 +53,7 @@ public sealed partial class MainWindow
                 request.OutputId == UsbAudio.Id ? _audio.Identity?.ToString() : null,
                 request.Isolate, request.ReduceNoise, request.Isolate ? StreamResume.Profile(request.Voice!) : null,
                 request.BlockMs, (int)Strength.Value, (int)Gain.Value, _autoLevel,
-                request.Separation == VoiceSeparation.Focus, request.Separation == VoiceSeparation.MultiTalker);
+                request.Separation == VoiceSeparation.Focus, request.Separation == VoiceSeparation.MultiTalker, request.Unfiltered);
             RememberStream();
         }
     }
@@ -107,6 +107,7 @@ public sealed partial class MainWindow
         ResumeHint.IsVisible = _resumeEnabled && (_current == null || _job == Job.Stream);
         ResumeHint.Text = _voice && !_saved
             ? "自動再開には、登録した声をこの PC に保存してください。"
+            : !_voice && !_noise ? "送信したまま終了すると、次回もフィルターなしで自動再開します。"
             : _resuming && _sending ? "前回の送信を再開しました。「送信を停止」で次回もオフになります。"
             : "送信したまま終了すると、次の起動時に自動で送信を再開します。";
     }

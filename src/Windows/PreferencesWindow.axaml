@@ -22,7 +22,7 @@
             <TextBlock Classes="heading" Text="アップデート"/>
             <CheckBox x:Name="CheckUpdates" Content="起動時と12時間ごとに更新を確認"/>
             <CheckBox x:Name="AutoInstall" Content="トレイで待機中に更新して再起動"/>
-            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" Text="GitHub の正式版を確認します。録音中・送信中・未保存の声があるときは更新しません。手動ではメイン画面の「アップデート」を押します。"/>
+            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" Text="自動更新は録音中・送信中・未保存の声があるときは保留します。手動の「アップデート」は送信中も使えます。再起動の間、仮想マイクが一時的に切断されます。"/>
           </StackPanel>
         </Border>
         <TextBlock x:Name="Status" TextWrapping="Wrap" Foreground="{DynamicResource InfoInk}"/>
