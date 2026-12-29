@@ -231,11 +231,12 @@ jobs:
           $root = Get-SumiWindow $app
           $uia = [System.Windows.Automation.AutomationElement]
           $condition = [System.Windows.Automation.PropertyCondition]::new($uia::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+          $updateLabel = -join [char[]](12450,12483,12503,12487,12540,12488)
           $button = $null
           foreach ($i in 1..40) {
             Start-Sleep -Milliseconds 500
             $buttons = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
-            $button = $buttons | Where-Object { ($_.Current.AutomationId -eq 'UpdateNow' -or $_.Current.Name -eq 'アップデート') -and $_.Current.IsEnabled } | Select-Object -First 1
+            $button = $buttons | Where-Object { ($_.Current.AutomationId -eq 'UpdateNow' -or $_.Current.Name -eq $updateLabel) -and $_.Current.IsEnabled } | Select-Object -First 1
             if ($null -ne $button) { break }
           }
           if (!$button) {
