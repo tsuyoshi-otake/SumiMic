@@ -27,6 +27,12 @@ if (args.Length == 3 && args[0] == "--memory")
     return;
 }
 
+if (args is ["--cpu", var models])
+{
+    InferenceBench.MeasureCpu(models);
+    return;
+}
+
 if (args.Length >= 2 && args[0] == "--bench")
 {
     InferenceBench.Run(args[1], args.Length > 2 ? args[2] : null);

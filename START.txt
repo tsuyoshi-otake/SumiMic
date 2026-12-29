@@ -1,4 +1,4 @@
-SumiMic 0.7.0  |  Windows x64 個人テスト版
+SumiMic 0.7.1  |  Windows x64 個人テスト版
 
 はじめに
   ・推奨環境は Windows 11 x64 です。USBip は Windows 10 1903 以降の
@@ -11,7 +11,7 @@ SumiMic 0.7.0  |  Windows x64 個人テスト版
     https://pid.codes/1209/000F/
 
 セットアップは EXE 1本で完結します
-  1. SumiMic-0.7.0-Setup-x64.exe を開きます。ZIP の展開や個別の
+  1. SumiMic-0.7.1-Setup-x64.exe を開きます。ZIP の展開や個別の
      ダウンロードは不要です。本体は現在のユーザー用にインストールされます。
   2. 既定の「SumiMic と仮想マイクを設定する」で進むと、同梱の USBip-win2 の
      クライアントドライバー、接続ツールと Visual C++ ランタイムも導入します。

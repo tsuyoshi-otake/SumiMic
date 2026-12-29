@@ -1,10 +1,12 @@
 <img src="src/Windows/Logo.png" alt="" width="72" height="72">
 
-# SumiMic 0.7.0
+# SumiMic 0.7.1
 
 SumiMic は Microsoft Teams や Discord で使える Windows x64 向けの仮想マイクアプリ（試作版）です。既定の「自分の声だけを残す」で周囲の話し声を抑えます。打鍵音や空調音も気になるときは「環境音を抑える」を追加でオンにできます。音声は端末内で処理します。NVIDIA 製 GPU や RTX Voice は不要です。
 
-**[Windows x64 インストーラーをダウンロード](https://github.com/tsuyoshi-otake/SumiMic/releases/download/v0.7.0/SumiMic-0.7.0-Setup-x64.exe)**　[リリースノートと SHA-256](https://github.com/tsuyoshi-otake/SumiMic/releases/tag/v0.7.0)
+**[Windows x64 インストーラーをダウンロード](https://github.com/tsuyoshi-otake/SumiMic/releases/download/v0.7.1/SumiMic-0.7.1-Setup-x64.exe)**　[リリースノートと SHA-256](https://github.com/tsuyoshi-otake/SumiMic/releases/tag/v0.7.1)
+
+v0.7.0 をお使いの方は、通話を終えて送信を停止し、画面右上の「アップデート」を押してください。登録した声、テーマ設定、USB ID を引き継ぎます。
 
 Windows の USB Audio と同梱の [USBip-win2](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) で仮想マイクを構成できます。VB-CABLE は不要です。初期候補の [USB ID](#usb-id) は個人テスト専用です。Windows 実機での認識と実際の通話は未確認です。[検証の範囲](VERIFICATION.md) を確認してください。
 
@@ -14,7 +16,7 @@ Windows の USB Audio と同梱の [USBip-win2](https://github.com/vadimgrn/usbi
 
 [セットアップの選択画面](docs/SumiMic-setup.png)
 
-**SumiMic-0.7.0-Setup-x64.exe の1本で、本体と仮想マイクを導入できます。** .NET、音声処理ライブラリ、両モデル、USBip の公式インストーラーを同梱しています。SumiMic 本体と統合セットアップは未署名です。入手元と SHA-256 を確認してください。
+**SumiMic-0.7.1-Setup-x64.exe の1本で、本体と仮想マイクを導入できます。** .NET、音声処理ライブラリ、両モデル、USBip の公式インストーラーを同梱しています。SumiMic 本体と統合セットアップは未署名です。入手元と SHA-256 を確認してください。
 
 1. USBip の開発元は [復元ポイントの事前作成](https://github.com/vadimgrn/usbip-win2/blob/v.0.9.8.1/README.md#install-usbip) を推奨しています。**導入中は USB 3.0 ハブが再起動して接続機器が一時的に切れます。** ファイル転送、通話、録音を終了し、管理対象 PC では組織の許可を確認してください。
 2. 初期選択は「SumiMic と仮想マイクを設定する」（USBip）です。通話で使う場合はそのまま「次へ」を押します。SumiMic は現在のユーザー用に `%LOCALAPPDATA%\Programs\SumiMic` に入ります。
@@ -54,7 +56,7 @@ VB-CABLE を導入済みなら、USBip を導入せずに出力先を CABLE Inpu
 
 Windows で Teams と Discord の両方から選べる独立した録音デバイスを提供するため、現在の SumiMic は仮想マイクを選んだときに USBip を利用します。本体だけなら試聴ができ、既に VB-CABLE がある場合はそれを送信に使えます。仮想デバイスの追加が禁止されている PC では、Teams と Discord の内蔵ノイズ抑制も選択肢です。その場合は SumiMic のモデルを通りません。
 
-専用の仮想オーディオドライバーを通常設定の Windows 10 / 11 x64 で配布するには、原則として [Microsoft のドライバー署名](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-reqs) が必要です。0.7.0 には独自のカーネルドライバーを含めていません。
+専用の仮想オーディオドライバーを通常設定の Windows 10 / 11 x64 で配布するには、原則として [Microsoft のドライバー署名](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-reqs) が必要です。0.7.1 には独自のカーネルドライバーを含めていません。
 
 ## ノイズ除去モード
 
@@ -82,7 +84,7 @@ Windows で Teams と Discord の両方から選べる独立した録音デバ�
 [設定画面](docs/SumiMic-settings.png)
 
 - **× と最小化でタスクトレイに格納します。送信中なら送信は続きます。** アイコンをクリックして再表示します。右クリックで「送信を停止」または「終了」を選べます。デスクトップからもう一度起動しても同じ画面を開きます。
-- 「設定」でダークモード（既定）とライトモードを切り替えられます。「Windows のサインイン時にトレイで起動」は初期状態でオフです。オンにしても録音と送信は自動で開始しません。
+- 「設定」でダークモード（既定）とライトモードを切り替えられます。ダークモードではチャコールグレーの背景に、選択したモードを黒地と白いチェックで示します。「Windows のサインイン時にトレイで起動」は初期状態でオフです。オンにしても録音と送信は自動で開始しません。
 - 上部の「アップデート」を押すと GitHub の最新正式版を調べ、新版があれば Windows x64 インストーラーを取得し、ファイル名・URL・サイズ・GitHub が公開する SHA-256 を確認して本体を更新し、再起動します。更新時は USBip の再導入や声の再登録は行いません。本体とインストーラーは未署名です。
 - 起動時と12時間ごとの更新確認は既定でオンです。「設定」でオフにできます。トレイ待機中の自動適用は希望する場合にオンにしてください。録音、試聴、送信中と未保存の声があるときは更新を保留します。更新時に仮想マイクが一時的に消えるため、通話を終了してから更新してください。
 - v0.6.0 からはインストーラーで更新してください。アプリ内更新は v0.7.0 以降で使えます。
@@ -100,6 +102,8 @@ VoxLock の「処理単位」は、最初は「標準　80 ms」で試してく�
 | 音切れ 0 回 | 送信開始後、処理済み音声の不足で無音を挿入し始めた回数と、再生待ちの上限を超えて音声を破棄した回数の合計です。 |
 
 音声デバイスの進み方にずれが続くと、処理後の音声から波形が似た部分を探し、3 ms のクロスフェードで約3〜12 msずつ長さを調整します。補正中は音のつながりが変わる場合があります。この補正は音切れの回数に含みません。処理が遅れたときは、一時的に最大40 msの余裕を追加し、安定後に段階的に戻します。入力の滞留が上限を超えた場合は送信を停止します。
+
+[モード別の CPU 負荷の測定結果](VERIFICATION.md#cpu) を掲載しています。手元の PC での使用率は、Windows のタスク マネージャーで送信中の SumiMic の「CPU」列を確認してください。PC 全体の使用率が低くても、音声処理を担当する1スレッドが処理時間を使い切ると音が途切れる場合があります。
 
 ## 音量を自動調整
 
@@ -140,7 +144,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\build.py
 ```
 
-ビルドスクリプトは Hugging Face の固定リビジョンから3ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した3モデルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.7.0-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
+ビルドスクリプトは Hugging Face の固定リビジョンから3ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した3モデルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.7.1-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
 
 統合 EXE はポータブル版を作った後、amd64-unicode のスタブとプラグインを備えた NSIS 3.11 の makensis を PATH に追加して生成します。Debian 13 の nsis と nsis-common で確認しました。
 
@@ -148,7 +152,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\setup.py
 ```
 
-出力は dist/SumiMic-0.7.0-Setup-x64.exe です。ビルド時にポータブル版を一時展開し、同じファイル一覧からインストールと削除の対象を生成します。セットアップの /S はアプリとショートカットを導入し、声の登録を開きません。ドライバーの追加には画面上の選択と管理者承認が必要です。
+出力は dist/SumiMic-0.7.1-Setup-x64.exe です。ビルド時にポータブル版を一時展開し、同じファイル一覧からインストールと削除の対象を生成します。セットアップの /S はアプリとショートカットを導入し、声の登録を開きません。ドライバーの追加には画面上の選択と管理者承認が必要です。
 
 ### テスト
 
@@ -158,6 +162,7 @@ python -m venv .venv
 dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts= -- --check-setup build/driver/USBip-0.9.8.1-x64.exe
 dotnet run --project tests -c Release -- models --all
 dotnet run --project tests -c Release -- --bench models
+dotnet run --project tests -c Release -- --cpu models
 dotnet run --project tests -c Release -- --memory models voice
 dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts=
 ```
@@ -172,6 +177,6 @@ dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts=
 python scripts/build.py
 ```
 
-配布版と同じ条件で試す場合は、テストの models を展開後の SumiMic/models のパスに置き換えます。ソース直下の models は開発用 ONNX です。--memory は noise、voice、eco のいずれかを指定し、開始と停止を3回繰り返してメモリを記録します。checks-ui でも同じ引数が使えます。
+配布版と同じ条件で試す場合は、テストの models を展開後の SumiMic/models のパスに置き換えます。ソース直下の models は開発用 ONNX です。--cpu は合成入力で各モードを3回測定します。cpu_s_per_s は音声1秒分に使った CPU 秒、wall_s_per_s は実際に経過した秒数です。--memory は noise、voice、eco のいずれかを指定し、開始と停止を3回繰り返してメモリを記録します。checks-ui でも同じ引数が使えます。
 
 --bench は定常状態の処理時間と推論スレッドの .NET メモリ割り当てを測ります。合成信号が既定です。テストの --all を指定すると、利用可能な全方式で両モデルの出力も比較します。test-win64.sh は Windows 用 DLL とテスト対象の機械語セクションをバイト比較し、Microsoft x64 呼び出し規約で DSP と推論のテストを行います。checks-ui は模擬デバイスを使った画面操作と、build/screen.png、build/voice.png の描画を行います。テスト方法と動作確認の範囲は [VERIFICATION.md](VERIFICATION.md) にまとめています。

@@ -16,9 +16,6 @@ public sealed partial class MainWindow : Window
         public override string ToString() => "DSP　" + DspSupport.Name(Mode);
     }
 
-    private static readonly IBrush ErrorDot = Brush.Parse("#FF8A80"), ActiveDot = Brush.Parse("#67EBB6"),
-        BusyDot = Brush.Parse("#F1C567"), IdleDot = Brush.Parse("#A3B5CC"),
-        ErrorText = Brush.Parse("#FFB8AD"), NormalText = Brush.Parse("#D1DFF1");
     private readonly IAudio _audio;
     private bool _voice = true, _noise, _loading, _closing, _closed, _opened;
     private readonly IVoiceStore? _store;
@@ -214,8 +211,10 @@ public sealed partial class MainWindow : Window
         if (StateLabel.Text != info.Status) UpdateTray(info.Status);
         StateLabel.Text = info.Status;
         ShowCorrection(info.Sending ? info.CorrectionDb : null);
-        Dot.Fill = error ? ErrorDot : info.Sending ? ActiveDot : _current != null ? BusyDot : IdleDot;
-        Message.Foreground = error ? ErrorText : NormalText;
+        Dot.Classes.Set("error", error);
+        Dot.Classes.Set("live", info.Sending && !error);
+        Dot.Classes.Set("busy", _current != null && !info.Sending && !error);
+        Message.Classes.Set("error", error);
         Message.Text = info.Text;
         Timing.Text = info.Sending
             ? $"処理 {info.TimeMs:F1} / {info.BudgetMs} ms　再生待ち {info.QueuedMs} ms　音切れ {info.Gaps} 回"

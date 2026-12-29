@@ -28,37 +28,74 @@
           <SolidColorBrush x:Key="MeterCard" Color="#182C43"/>
           <SolidColorBrush x:Key="InfoBg" Color="#ECF3FF"/>
           <SolidColorBrush x:Key="InfoInk" Color="#224B99"/>
+          <SolidColorBrush x:Key="Primary" Color="#2852CD"/>
+          <SolidColorBrush x:Key="PrimaryHover" Color="#1D41AE"/>
+          <SolidColorBrush x:Key="Stop" Color="#B93243"/>
+          <SolidColorBrush x:Key="StopHover" Color="#9B2433"/>
+          <SolidColorBrush x:Key="MeterTrack" Color="#394F69"/>
+          <SolidColorBrush x:Key="MeterLabel" Color="#DAE7F9"/>
+          <SolidColorBrush x:Key="MeterDetail" Color="#C8DBF5"/>
+          <SolidColorBrush x:Key="MeterMessage" Color="#D1DFF1"/>
+          <SolidColorBrush x:Key="MeterIdle" Color="#A3B5CC"/>
+          <SolidColorBrush x:Key="MeterInput" Color="#89ABFF"/>
+          <SolidColorBrush x:Key="MeterOutput" Color="#78EBC8"/>
+          <SolidColorBrush x:Key="MeterLive" Color="#67EBB6"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="Canvas" Color="#0F1520"/>
-          <SolidColorBrush x:Key="Ink" Color="#ECF1FA"/>
-          <SolidColorBrush x:Key="Muted" Color="#ABBAD0"/>
-          <SolidColorBrush x:Key="Panel" Color="#192332"/>
-          <SolidColorBrush x:Key="Edge" Color="#2C3B4E"/>
-          <SolidColorBrush x:Key="Field" Color="#101A28"/>
-          <SolidColorBrush x:Key="BorderLine" Color="#43516A"/>
-          <SolidColorBrush x:Key="Label" Color="#E1EAFA"/>
-          <SolidColorBrush x:Key="Hover" Color="#253C63"/>
-          <SolidColorBrush x:Key="HoverEdge" Color="#739BFC"/>
-          <SolidColorBrush x:Key="HoverInk" Color="#C7D9FF"/>
-          <SolidColorBrush x:Key="ActiveLine" Color="#739EFF"/>
-          <SolidColorBrush x:Key="Active" Color="#1D355B"/>
-          <SolidColorBrush x:Key="ActiveInk" Color="#D1E1FF"/>
-          <SolidColorBrush x:Key="Link" Color="#A0BCFF"/>
-          <SolidColorBrush x:Key="AccentMark" Color="#87ACFF"/>
-          <SolidColorBrush x:Key="Disabled" Color="#16202D"/>
-          <SolidColorBrush x:Key="DisabledEdge" Color="#2E3949"/>
-          <SolidColorBrush x:Key="DisabledInk" Color="#95A6BF"/>
-          <SolidColorBrush x:Key="ActiveDisabledEdge" Color="#4E71AC"/>
-          <SolidColorBrush x:Key="MeterCard" Color="#152C46"/>
-          <SolidColorBrush x:Key="InfoBg" Color="#203653"/>
-          <SolidColorBrush x:Key="InfoInk" Color="#B5D2FF"/>
+          <SolidColorBrush x:Key="Canvas" Color="#201F1E"/>
+          <SolidColorBrush x:Key="Ink" Color="#F3F2F0"/>
+          <SolidColorBrush x:Key="Muted" Color="#AAA7A3"/>
+          <SolidColorBrush x:Key="Panel" Color="#262524"/>
+          <SolidColorBrush x:Key="Edge" Color="#11100F"/>
+          <SolidColorBrush x:Key="Field" Color="#1E1D1C"/>
+          <SolidColorBrush x:Key="BorderLine" Color="#4D4B49"/>
+          <SolidColorBrush x:Key="Label" Color="#E3E1DE"/>
+          <SolidColorBrush x:Key="Hover" Color="#363432"/>
+          <SolidColorBrush x:Key="HoverEdge" Color="#716D69"/>
+          <SolidColorBrush x:Key="HoverInk" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="ActiveLine" Color="#080808"/>
+          <SolidColorBrush x:Key="Active" Color="#080808"/>
+          <SolidColorBrush x:Key="ActiveInk" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="Link" Color="#D9D7D4"/>
+          <SolidColorBrush x:Key="AccentMark" Color="#F5F5F4"/>
+          <SolidColorBrush x:Key="Disabled" Color="#232220"/>
+          <SolidColorBrush x:Key="DisabledEdge" Color="#393735"/>
+          <SolidColorBrush x:Key="DisabledInk" Color="#918F8B"/>
+          <SolidColorBrush x:Key="ActiveDisabledEdge" Color="#3F3D3A"/>
+          <SolidColorBrush x:Key="MeterCard" Color="#262524"/>
+          <SolidColorBrush x:Key="InfoBg" Color="#151514"/>
+          <SolidColorBrush x:Key="InfoInk" Color="#D7D5D1"/>
+          <SolidColorBrush x:Key="Primary" Color="#080808"/>
+          <SolidColorBrush x:Key="PrimaryHover" Color="#131211"/>
+          <SolidColorBrush x:Key="Stop" Color="#A4313B"/>
+          <SolidColorBrush x:Key="StopHover" Color="#8F2831"/>
+          <SolidColorBrush x:Key="MeterTrack" Color="#494744"/>
+          <SolidColorBrush x:Key="MeterLabel" Color="#C9C6C3"/>
+          <SolidColorBrush x:Key="MeterDetail" Color="#AAA7A3"/>
+          <SolidColorBrush x:Key="MeterMessage" Color="#C9C6C3"/>
+          <SolidColorBrush x:Key="MeterIdle" Color="#A19E9A"/>
+          <SolidColorBrush x:Key="MeterInput" Color="#DAD8D5"/>
+          <SolidColorBrush x:Key="MeterOutput" Color="#94C581"/>
+          <SolidColorBrush x:Key="MeterLive" Color="#89C36E"/>
+
+          <!-- Keep the Fluent controls legible with a pale, neutral accent. -->
+          <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#161514"/>
+          <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#161514"/>
+          <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#161514"/>
+          <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#262524"/>
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#080808"/>
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#141312"/>
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="#080808"/>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
-    <FluentTheme/>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark" Accent="#DAD8D5"/>
+      </FluentTheme.Palettes>
+    </FluentTheme>
     <Style Selector="Window">
       <Setter Property="Background" Value="{DynamicResource Canvas}"/>
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -100,19 +137,19 @@
       <Setter Property="Padding" Value="4,2"/><Setter Property="MinHeight" Value="26"/>
     </Style>
     <Style Selector="Button.primary">
-      <Setter Property="Background" Value="#2852CD"/><Setter Property="Foreground" Value="White"/>
+      <Setter Property="Background" Value="{DynamicResource Primary}"/><Setter Property="Foreground" Value="White"/>
       <Setter Property="FontSize" Value="16"/><Setter Property="BorderThickness" Value="0"/>
     </Style>
     <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#1D41AE"/><Setter Property="Foreground" Value="White"/>
+      <Setter Property="Background" Value="{DynamicResource PrimaryHover}"/><Setter Property="Foreground" Value="White"/>
     </Style>
-    <Style Selector="Button.primary.stopping"><Setter Property="Background" Value="#B93243"/></Style>
+    <Style Selector="Button.primary.stopping"><Setter Property="Background" Value="{DynamicResource Stop}"/></Style>
     <Style Selector="Button.primary.stopping:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#9B2433"/>
+      <Setter Property="Background" Value="{DynamicResource StopHover}"/>
     </Style>
     <Style Selector="ProgressBar">
       <Setter Property="MinHeight" Value="0"/><Setter Property="Height" Value="8"/>
-      <Setter Property="Background" Value="#394F69"/><Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="Background" Value="{DynamicResource MeterTrack}"/><Setter Property="CornerRadius" Value="4"/>
     </Style>
     <Style Selector="Slider">
       <Setter Property="Height" Value="44"/><Setter Property="Margin" Value="0,-7"/>

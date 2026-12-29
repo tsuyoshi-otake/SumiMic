@@ -27,6 +27,50 @@ static class InferenceBench
         Measure("VoxLock", talk, 160 * 48, low, normal, eco);
     }
 
+    // CPU time measures the work that the filter needs for one second of
+    // audio. Wall time also includes descheduling on shared machines.
+    public static void MeasureCpu(string folder)
+    {
+        var random = new Random(355);
+        float[] Signal(int count) => Enumerable.Range(0, count).Select(_ => .2f * random.NextSingle() - .1f).ToArray();
+        var voice = Signal(48000);
+        var input = Signal(40 * 160 * 48);
+        var output = new float[160 * 48];
+        (string Name, Func<IFilter> Create)[] cases =
+        [
+            ("noise", () => new DpdfNet(folder)),
+            ("voice", () => new VoxLock(folder, voice, 80)),
+            ("both", () => new CombinedFilter(folder, voice, 80, DspMode.Auto)),
+            ("voice", () => new VoxLock(folder, voice, 160)),
+            ("both", () => new CombinedFilter(folder, voice, 160, DspMode.Auto)),
+            ("voice", () => new VoxLock(folder, voice, 40)),
+            ("both", () => new CombinedFilter(folder, voice, 40, DspMode.Auto))
+        ];
+        using var process = Process.GetCurrentProcess();
+        Console.WriteLine($"Synthetic 48 kHz, AGC on, DSP {DspSupport.Name(DspMode.Auto)}, logical CPUs {Environment.ProcessorCount}");
+        for (int round = 0; round < 3; round++)
+        for (int i = 0; i < cases.Length; i++)
+        {
+            var test = cases[(i + 2 * round) % cases.Length];
+            using var filter = test.Create();
+            int n = filter.BlockSamples;
+            for (int j = 0; j < Math.Max(10, 46080 / n); j++)
+                filter.Process(input.AsSpan(j * n, n), output.AsSpan(0, n), 1, 1, true);
+
+            process.Refresh();
+            var startCpu = process.TotalProcessorTime;
+            long start = Stopwatch.GetTimestamp();
+            for (int offset = 0; offset < input.Length; offset += n)
+                filter.Process(input.AsSpan(offset, n), output.AsSpan(0, n), 1, 1, true);
+            double wall = Stopwatch.GetElapsedTime(start).TotalSeconds;
+            process.Refresh();
+            double cpu = (process.TotalProcessorTime - startCpu).TotalSeconds;
+            if (!output.All(float.IsFinite)) throw new InvalidDataException("Non-finite filter output");
+            double seconds = input.Length / 48000.0;
+            Console.WriteLine(FormattableString.Invariant($"CPU pass={round + 1} mode={test.Name} block={n / 48} cpu_s_per_s={cpu / seconds:F4} wall_s_per_s={wall / seconds:F4}"));
+        }
+    }
+
     // Rotate which engine goes first, feeding each the same 160 ms segment.
     // This limits bias from changing CPU load over the course of the test.
     private static void Measure(string name, float[] x, int quantum, params IFilter[] filters)

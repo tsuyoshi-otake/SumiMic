@@ -4,6 +4,14 @@
         MinHeight="480" MinWidth="535" Title="SumiMic"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource Canvas}"
         Foreground="{DynamicResource Ink}" FontSize="14" Icon="/App.ico">
+  <Window.Styles>
+    <Style Selector="Ellipse#Dot"><Setter Property="Fill" Value="{DynamicResource MeterIdle}"/></Style>
+    <Style Selector="Ellipse#Dot.busy"><Setter Property="Fill" Value="#F1C567"/></Style>
+    <Style Selector="Ellipse#Dot.live"><Setter Property="Fill" Value="{DynamicResource MeterLive}"/></Style>
+    <Style Selector="Ellipse#Dot.error"><Setter Property="Fill" Value="#FF8A80"/></Style>
+    <Style Selector="TextBlock#Message"><Setter Property="Foreground" Value="{DynamicResource MeterMessage}"/></Style>
+    <Style Selector="TextBlock#Message.error"><Setter Property="Foreground" Value="#FFB8AD"/></Style>
+  </Window.Styles>
   <Grid RowDefinitions="Auto,*,Auto">
     <StackPanel Margin="22,15,22,12" Spacing="8">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
@@ -23,19 +31,19 @@
         <Border Background="{DynamicResource MeterCard}" CornerRadius="14" Padding="18,15">
           <StackPanel Spacing="11">
             <Grid ColumnDefinitions="Auto,*,Auto">
-              <Ellipse x:Name="Dot" Fill="#A3B5CC" Width="9" Height="9"/>
+              <Ellipse x:Name="Dot" Width="9" Height="9"/>
               <TextBlock x:Name="StateLabel" Grid.Column="1" Margin="9,0,0,0" Foreground="White" FontWeight="SemiBold" FontSize="16" Text="待機中"/>
-              <TextBlock x:Name="Timing" Grid.Column="2" VerticalAlignment="Center" Foreground="#C8DBF5" FontSize="12" Text="48 kHz    /    モノラル"/>
+              <TextBlock x:Name="Timing" Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource MeterDetail}" FontSize="12" Text="48 kHz    /    モノラル"/>
             </Grid>
             <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="66,*,83" RowSpacing="7">
-              <TextBlock Foreground="#DAE7F9" FontSize="12" Text="マイク"/>
-              <ProgressBar Grid.Column="1" VerticalAlignment="Center" x:Name="InLevel" Foreground="#89ABFF"/>
+              <TextBlock Foreground="{DynamicResource MeterLabel}" FontSize="12" Text="マイク"/>
+              <ProgressBar Grid.Column="1" VerticalAlignment="Center" x:Name="InLevel" Foreground="{DynamicResource MeterInput}"/>
               <TextBlock Grid.Column="2" Foreground="White" FontSize="12" HorizontalAlignment="Right" x:Name="InDb" Text="−∞ dB"/>
-              <TextBlock Grid.Row="1" Foreground="#DAE7F9" FontSize="12" Text="処理後"/>
-              <ProgressBar Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" x:Name="OutLevel" Foreground="#78EBC8"/>
+              <TextBlock Grid.Row="1" Foreground="{DynamicResource MeterLabel}" FontSize="12" Text="処理後"/>
+              <ProgressBar Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" x:Name="OutLevel" Foreground="{DynamicResource MeterOutput}"/>
               <TextBlock Grid.Row="1" Grid.Column="2" Foreground="White" FontSize="12" HorizontalAlignment="Right" x:Name="OutDb" Text="−∞ dB"/>
             </Grid>
-            <TextBlock x:Name="Message" TextWrapping="Wrap" Foreground="#D1DFF1" FontSize="13" Text="マイクと出力先を確認しています。"/>
+            <TextBlock x:Name="Message" TextWrapping="Wrap" FontSize="13" Text="マイクと出力先を確認しています。"/>
           </StackPanel>
         </Border>
         <Border Classes="card">

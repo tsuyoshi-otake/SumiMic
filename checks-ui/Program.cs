@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using SumiMic;
 using SumiMic.Core;
@@ -278,10 +279,26 @@ Shot("preferences", prefs);
 var dark = prefs.FindControl<CheckBox>("Dark")!;
 if (!OperatingSystem.IsWindows())
 {
+    // A palette switch must also recolor an already-rendered status message,
+    // selected mode and meter, without waiting for another audio event.
+    static Color Solid(IBrush? brush) => ((ISolidColorBrush)brush!).Color;
+    Color[] Palette() =>
+    [
+        Solid(w.Background), Solid(B("VoiceMode").Background), Solid(B("Start").Background),
+        Solid(Find<TextBlock>("Message").Foreground), Solid(Find<ProgressBar>("InLevel").Foreground),
+        Solid(prefs.FindControl<Button>("Done")!.Background)
+    ];
+    var charcoal = Palette();
+    Assert(charcoal[0] == Color.Parse("#201F1E") && charcoal[1] == Color.Parse("#080808"),
+        "dark canvas and selected mode");
     dark.IsChecked = false;
     Until(() => w.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light);
     Shot("light");
+    Assert(Palette().Zip(charcoal).All(pair => pair.First != pair.Second), "all theme brushes switched to light");
     dark.IsChecked = true;
+    Until(() => w.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark);
+    Shot("dark-restored");
+    Assert(Palette().SequenceEqual(charcoal), "all theme brushes restored");
 }
 prefs.Close();
 Click("Forget");

@@ -25,7 +25,7 @@
                            Text="今日はいい天気ですね。これから会議を始めます。"/>
               </StackPanel>
             </Border>
-            <ProgressBar x:Name="Level" Foreground="#78EBC8" Maximum="1" AutomationProperties.Name="マイク入力レベル"/>
+            <ProgressBar x:Name="Level" Foreground="{DynamicResource MeterOutput}" Maximum="1" AutomationProperties.Name="マイク入力レベル"/>
             <TextBlock x:Name="Hint" MinHeight="38" TextWrapping="Wrap" FontSize="13"/>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
               <Button x:Name="Record" Classes="primary" HorizontalAlignment="Stretch" Height="44" Content="声を4秒録音"/>
