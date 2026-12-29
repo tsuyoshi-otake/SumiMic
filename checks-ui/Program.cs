@@ -308,10 +308,174 @@ Console.WriteLine("Voice setup, preview, retake, save, skip, reload, delete, the
 Console.WriteLine("Silent USBip startup, device name, failure, retry, setup and alternate route OK");
 Console.WriteLine("UI DSP selection, automatic levels, routing, offline preview, enrollment, levels, cancel, close OK");
 
+// Exercise application restarts with distinct audio instances. No real microphone
+// or user preferences are needed for these checks.
+var memory = new MemoryResume();
+store.Save(new VoiceProfile("mic", Enumerable.Repeat(.12f, 48000).ToArray()));
+void Launch(bool cable = false, bool noInput = false, bool fail = false, bool preparing = false)
+{
+    io = new FakeAudio { Installed = true, Cable = cable, NoInput = noInput, FailStream = fail, Preparing = preparing };
+    io.SetIdentity(mockId);
+    w = new MainWindow(io, store, memory);
+    w.Show();
+}
+bool Live() => Find<TextBlock>("StateLabel").Text == "送信中";
+bool Idle() => B("Refresh").IsEnabled;
+void Quit()
+{
+    w.Close();
+    Until(() => !w.IsVisible);
+}
+Launch();
+Until(Idle);
+Assert(memory.Last == null && io.Last?.Job == Job.Connect, "first run must be silent");
+Click("NoiseMode");
+Find<ComboBox>("Input").SelectedIndex = 0; // Non-default microphone
+Find<ComboBox>("Block").SelectedIndex = 2;
+Find<Slider>("Strength").Value = 55;
+Click("Start");
+Until(Live);
+Assert(memory.Last is { InputId:"webcam", OutputId:UsbAudio.Id, Noise:true, Voice:true, BlockMs:160 },
+    "remember confirmed stream immediately, before shutdown");
+Find<CheckBox>("AutoLevel").IsChecked = false;
+Find<Slider>("Gain").Value = 0;
+Assert(memory.Last is { Gain:0, AutoLevel:false }, "mute saved immediately");
+Quit();
+var sent = memory.Last!;
+Assert(sent is { Gain:0, Strength:55, AutoLevel:false }, "exit while live keeps resume");
+Launch();
+Until(Live);
+Assert(io.Last is { Job:Job.Stream, InputId:"webcam", OutputId:UsbAudio.Id, ReduceNoise:true,
+    Isolate:true, BlockMs:160, Strength:.55f, Gain:0, AutoLevel:false, Voice.Length:48000 } && io.Streams == 1,
+    "restart using exact devices, dual filters, saved profile and live levels");
+Assert(Find<TextBlock>("ResumeHint").Text!.Contains("再開しました"), "automatic resume indicated");
+w.Hide();
+w.Show();
+Dispatcher.UIThread.RunJobs();
+Assert(io.Streams == 1 && memory.Takes == 2, "reopening cannot restart a stream twice");
+Find<Slider>("Gain").Value = 100;
+// Pump the real dispatcher so the delayed level-save timer can fire.
+using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4)))
+{
+    using var poll = DispatcherTimer.Run(() =>
+    {
+        if (memory.Last?.Gain == 100) deadline.Cancel();
+        return !deadline.IsCancellationRequested;
+    }, TimeSpan.FromMilliseconds(20));
+    Dispatcher.UIThread.MainLoop(deadline.Token);
+}
+Assert(memory.Last?.Gain == 100 && io.Last!.Levels().gain == 1, "live updates persisted while streaming");
+Shot("resumed");
+Click("Start");
+Assert(memory.Last == null, "explicit stop clears resume immediately");
+Until(Idle);
+Quit();
+Launch();
+Until(Idle);
+Assert(io.Streams == 0 && io.Last?.Job == Job.Connect, "remain off after explicit stop");
+Click("Preview");
+Until(Idle);
+Assert(memory.Last == null, "preview does not arm resume");
+Click("Enroll");
+Until(Idle);
+Click("Start");
+Until(Live);
+Assert(memory.Last == null, "unsaved replacement must not resume with old saved profile");
+Quit();
+foreach (var bad in new[] {sent with { InputId="missing" }, sent with { OutputId="missing" },
+    sent with { UsbId="AAAA:1111" }, sent with { ProfileId="changed" }, sent with { BlockMs=25 },
+    sent with { Voice=false, Noise=false }, sent with { Gain=151 }})
+{
+    memory.Write(bad);
+    Launch();
+    Until(Idle);
+    Assert(io.Streams == 0 && memory.Last == null && Find<TextBlock>("Notice").Text!.Contains("見送り"),
+        "never substitute input, output, USB ID, profile or invalid settings");
+    Quit();
+}
+memory.Write(sent);
+Launch(noInput:true);
+Until(Idle);
+io.NoInput = false;
+Click("Refresh");
+Until(Idle);
+Assert(io.Streams == 0 && memory.Last == null, "a later refresh cannot open the microphone");
+Quit();
+memory.Write(sent);
+Launch();
+Until(Live);
+io.Disconnect = true;
+Until(Idle);
+Assert(memory.Last == null && Find<TextBlock>("Message").Text!.Contains("test disconnect"),
+    "a stream that failed after starting must not be resumed");
+Quit();
+memory.Write(sent);
+Launch(fail:true);
+Until(Idle);
+Assert(io.Streams == 1 && memory.Last == null && Find<TextBlock>("Message").Text!.Contains("test failure"),
+    "failed stream is not retried");
+Quit();
+memory.Write(sent);
+Launch(preparing:true);
+Until(() => Find<TextBlock>("StateLabel").Text == "起動テスト");
+Click("Start");
+Until(Idle);
+Assert(memory.Last == null, "cancelled startup is not remembered");
+Quit();
+store.Delete();
+memory.Write(sent);
+Launch(cable:true);
+Until(Idle);
+Assert(io.Streams == 0 && memory.Last == null, "missing voice cannot fall back to ambient mode");
+Find<ComboBox>("Cable").SelectedIndex = 1;
+Click("NoiseMode");
+Click("VoiceMode");
+Click("Start");
+Until(Live);
+Find<Slider>("Gain").Value = 88;
+Quit();
+Assert(memory.Last is {Voice:false, Noise:true, Gain:88, OutputId:"vb"}, "flush live edits on shutdown");
+Launch(cable:true);
+Until(Live);
+Assert(io.Last is { Job:Job.Stream, OutputId:"vb", Isolate:false, ReduceNoise:true, Gain:.88f, Voice:null },
+    "resume noise-only cable without enrollment");
+if (!OperatingSystem.IsWindows())
+{
+    Click("Preferences");
+    var panel = w.OwnedWindows.OfType<PreferencesWindow>().Single();
+    var toggle = panel.FindControl<CheckBox>("ResumeSending")!;
+    Assert(toggle.IsChecked == true, "resume enabled by default");
+    toggle.IsChecked = false;
+    Assert(memory.Last == null && Live() && !Find<TextBlock>("ResumeHint").IsVisible,
+        "disabling clears state without interrupting the current call");
+    toggle.IsChecked = true;
+    Assert(memory.Last != null, "re-enabling a live stream records it");
+    toggle.IsChecked = false;
+    panel.Close();
+    Quit();
+    Assert(memory.Last == null, "disabled on exit");
+}
+else
+{
+    Click("Start");
+    Until(Idle);
+    Quit();
+}
+Console.WriteLine("Live resume, explicit stop, opt-out, profile, exact devices, gain, mute, dual filtering and failed startup OK");
+
+sealed class MemoryResume : IResumeStore
+{
+    internal StreamResume? Last;
+    internal int Takes;
+    public StreamResume? Take() { ++Takes; var last = Last; Last = null; return last; }
+    public void Write(StreamResume? stream) => Last = stream;
+}
+
 sealed class FakeAudio : IAudio
 {
-    public bool Cable, Installed, FailConnect, NoInput;
-    public int Connections;
+    public bool Cable, Installed, FailConnect, NoInput, FailStream, Preparing;
+    public int Connections, Streams;
+    public volatile bool Disconnect;
     public string? ConnectedMic { get; private set; }
     public UsbIdentity? Identity { get; private set; }
     public void SetIdentity(UsbIdentity? identity) => Identity = identity;
@@ -333,8 +497,18 @@ sealed class FakeAudio : IAudio
         if (r.Job == Job.Test) report(new("試聴中", "", TimeMs: 12));
         if (r.Job == Job.Stream)
         {
+            ++Streams;
+            if (FailStream) throw new IOException("test failure");
+            if (Preparing)
+            {
+                report(new("起動テスト", ""));
+                stop.WaitHandle.WaitOne();
+                return null;
+            }
+            if (r.OutputId == UsbAudio.Id) ConnectedMic = "マイク (2- SumiMic)";
             report(new("送信中", "Discord / Teams のマイクに SumiMic を選んでください。", .29f,.13f, 48.5,0,true,3.2f,65,r.Isolate ? r.BlockMs : 10));
-            stop.WaitHandle.WaitOne();
+            while (!stop.WaitHandle.WaitOne(15))
+                if (Disconnect) throw new IOException("test disconnect");
         }
         return null;
     }

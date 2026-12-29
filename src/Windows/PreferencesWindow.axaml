@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="SumiMic.PreferencesWindow" Title="SumiMic の設定" Icon="/App.ico"
-        WindowStartupLocation="CenterOwner" Width="516" Height="536" MinWidth="420" MinHeight="350">
+        WindowStartupLocation="CenterOwner" Width="516" Height="600" MinWidth="420" MinHeight="350">
   <Grid RowDefinitions="Auto,*,Auto">
     <Grid Margin="22,20,22,12" ColumnDefinitions="*,Auto">
       <TextBlock FontSize="22" FontWeight="Bold" Text="設定"/>
@@ -13,7 +13,8 @@
             <TextBlock Classes="heading" Text="表示と起動"/>
             <CheckBox x:Name="Dark" Content="ダークモード"/>
             <CheckBox x:Name="Startup" Content="Windows のサインイン時にトレイで起動"/>
-            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" Text="録音や送信は自動で始まりません。× でトレイに格納しても、送信中の音声はそのまま続きます。完全に終了するにはトレイの「終了」を選びます。"/>
+            <CheckBox x:Name="ResumeSending" Content="前回の送信がオンなら起動時に自動再開"/>
+            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" Text="送信中に終了すると、次回は同じマイクで送信を再開します。「送信を停止」を押すと次回もオフです。× でトレイに入れても送信は続きます。"/>
           </StackPanel>
         </Border>
         <Border Classes="card">

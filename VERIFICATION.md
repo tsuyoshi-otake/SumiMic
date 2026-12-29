@@ -1,6 +1,21 @@
+# SumiMic 0.7.2 の動作確認
+
+[自動再開した画面](docs/SumiMic-resumed.png) と [設定画面](docs/SumiMic-settings.png) はテスト用の機器名、音量と処理時間を使った例です。
+
+[画面の自動テスト](checks-ui/Program.cs) で音声機器と保存先を模擬し、送信中の終了と起動、手動停止と起動を分けて確認しました。
+
+- 初回は無音で待機します。送信が始まった時点で状態を記録し、送信したまま終了すると、次の起動で一度だけ再開しました。トレイから再表示しても重複して送信しません。
+- 既定以外のマイク、USBip の仮想マイク、両方オン、処理単位、除去の強さ、ミュートと自動音量調整を復元しました。環境音のみと VB-CABLE の組み合わせでは、声が未登録でも前回の出力先で再開しました。
+- 送信を停止すると直ちに再開情報が消えます。送信中に設定で無効にした場合はその通話を継続し、次回の再開情報を消去しました。
+- 試聴、一時登録、マイクや出力先の不一致、USB ID の変更、声の変更や削除、設定値の異常、準備中のキャンセル、開始失敗、送信中のエラーでは再開しません。機器の再検出でも再開しないことを確認しました。
+
+実際の PC 再起動とサインイン、物理マイクや USBip ドライバーを使った収音、Teams と Discord の実通話は未確認です。音声処理は v0.7.1 と同じです。
+
+---
+
 # SumiMic 0.7.1 の動作確認
 
-[待機中](docs/SumiMic.png)、[送信中](docs/SumiMic-voice.png)、[両方オン](docs/SumiMic-both.png)、[声の登録](docs/SumiMic-register.png)、[設定](docs/SumiMic-settings.png) を模擬デバイスと Avalonia のヘッドレス環境で描画しました。[テーマ切り替えテスト](checks-ui/Program.cs) では画面を開いたまま背景、選択中のモード、主要ボタン、メッセージ、入力メーターの色が切り替わることを確認しました。ライトモードの画面は変更前と一致し、ダークモードに戻すと最初の画面と一致しました。
+[待機中](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.1/docs/SumiMic.png)、[送信中](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.1/docs/SumiMic-voice.png)、[両方オン](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.1/docs/SumiMic-both.png)、[声の登録](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.1/docs/SumiMic-register.png)、[設定](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.1/docs/SumiMic-settings.png) を模擬デバイスと Avalonia のヘッドレス環境で描画しました。[テーマ切り替えテスト](checks-ui/Program.cs) では画面を開いたまま背景、選択中のモード、主要ボタン、メッセージ、入力メーターの色が切り替わることを確認しました。ライトモードの画面は変更前と一致し、ダークモードに戻すと最初の画面と一致しました。
 
 Wine のテスト環境で v0.7.0 から v0.7.1 への本体の上書き導入を確認しました。テーマ設定、USB ID、録音ファイルに見立てたテストデータが残り、導入済みの29ファイルは対応する ZIP の内容と一致しました。USBip ドライバーは導入していません。音声処理の7設定について、再変換した ORT モデルと計測用モデルに同じ日本語音声を入力し、各115,200サンプルとピーク値、音量補正量が一致しました。
 

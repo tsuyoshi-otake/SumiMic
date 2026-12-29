@@ -27,12 +27,14 @@ public sealed partial class MainWindow : Window
     private float _strength = 1, _gain = 1;
     private bool _autoLevel = true;
 
-    public MainWindow() : this(new WindowsAudio(), new VoiceStore()) { }
+    public MainWindow() : this(new WindowsAudio(), new VoiceStore(), new ResumeStore()) { }
 
-    internal MainWindow(IAudio audio, IVoiceStore? store = null)
+    internal MainWindow(IAudio audio, IVoiceStore? store = null, IResumeStore? resumeStore = null)
     {
         _audio = audio;
         _store = store;
+        _resumeStore = resumeStore;
+        _saveLevels.Tick += (_, _) => RememberStream();
         InitializeComponent();
         DspMode[] modes = [DspMode.Auto, DspMode.Avx512, DspMode.Avx2, DspMode.Sse2];
         SimdPicker.ItemsSource = modes.Where(DspSupport.Supports).Select(m => new DspChoice(m)).ToArray();
@@ -53,7 +55,7 @@ public sealed partial class MainWindow : Window
             catch (Exception) { NotifyUser("保存済みの声を読み込めません。再登録または削除を選んでください。"); }
             if (Screens.ScreenFromWindow(this) is { } screen)
                 Height = Math.Min(Height, Math.Max(MinHeight, screen.WorkingArea.Height / screen.Scaling - 55));
-            await Scan();
+            await Scan(TakeResume());
         };
         Refresh.Click += async (_, _) => await Scan();
         Input.SelectionChanged += (_, _) => { if (!_loading) Idle(); };
@@ -65,6 +67,7 @@ public sealed partial class MainWindow : Window
         AutoLevel.IsCheckedChanged += (_, _) =>
         {
             Volatile.Write(ref _autoLevel, AutoLevel.IsChecked == true);
+            LevelsChanged();
             ShowCorrection(null);
         };
         Enroll.Click += async (_, _) => await Run(Job.Enroll);
@@ -92,6 +95,7 @@ public sealed partial class MainWindow : Window
             if (_current != null) { Cancel(); return; }
             if (_voice && _sample == null && Input.SelectedItem != null) { await Run(Job.Enroll); return; }
             if (Cable.SelectedItem is not Device { NeedsSetup: false }) { await Help(); return; }
+            NotifyUser("");
             await Run(Job.Stream);
         };
         Setup.Click += async (_, _) => await Help();
@@ -100,6 +104,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            _saveLevels.Stop();
             ReleaseDesktop();
             ForgetSample();
             (_audio as IDisposable)?.Dispose();
@@ -121,6 +126,7 @@ public sealed partial class MainWindow : Window
     {
         Volatile.Write(ref _strength, (float)Strength.Value / 100);
         Volatile.Write(ref _gain, (float)Gain.Value / 100);
+        LevelsChanged();
         StrengthValue.Text = $"{Strength.Value:0}%";
         GainValue.Text = $"{Gain.Value:0}%";
         ShowCorrection(null);
@@ -177,6 +183,7 @@ public sealed partial class MainWindow : Window
         Preview.IsEnabled = ready && canSend;
         Start.IsEnabled = !_loading && (_current != null || setup || mic);
         Start.Classes.Set("stopping", _current != null);
+        UpdateResumeHint();
         Start.Content = _current != null ? _job == Job.Stream ? "送信を停止" : "キャンセル"
             : needsVoice ? "声を4秒登録" : setup ? "仮想マイクの準備" : "送信を開始";
         if (setup)
@@ -230,13 +237,14 @@ public sealed partial class MainWindow : Window
         label.Text = db <= -60 ? "−∞ dB" : $"{db:F1} dB";
     }
 
-    private async Task Scan()
+    private async Task Scan(StreamResume? resume = null)
     {
         if (_loading || _current != null) return;
         _loading = true;
         ReadyControls();
         ShowStatus(new("確認中", "オーディオデバイスを確認しています。"));
-        string? old = (Input.SelectedItem as Device)?.Id ?? _sampleMic, outId = (Cable.SelectedItem as Device)?.Id;
+        string? old = resume?.InputId ?? (Input.SelectedItem as Device)?.Id ?? _sampleMic;
+        string? outId = resume?.OutputId ?? (Cable.SelectedItem as Device)?.Id;
         string? failure = null;
         try
         {
@@ -256,6 +264,17 @@ public sealed partial class MainWindow : Window
         }
         finally { _loading = false; }
         if (_closed || _closing) return;
+        if (resume != null && _resumeEnabled)
+        {
+            if (failure == null && resume.Matches(Input.SelectedItem as Device, Cable.SelectedItem as Device,
+                    _audio.Identity, _saved ? _sample : null))
+            {
+                RestoreStream(resume);
+                await Run(Job.Stream);
+                return;
+            }
+            NotifyUser("自動再開を見送りました。前回のマイク、出力先、保存した声を確認し、手動で送信してください。");
+        }
         if (failure == null && Cable.SelectedItem is Device { Id: UsbAudio.Id, NeedsSetup: false })
             await Run(Job.Connect);
         else
@@ -264,6 +283,7 @@ public sealed partial class MainWindow : Window
 
     private void Cancel()
     {
+        if (_job == Job.Stream) EndStream(_closing);
         _current?.Cancel();
         Start.IsEnabled = false;
         ShowStatus(new("停止中", "音声デバイスを解放しています。"));
@@ -294,7 +314,11 @@ public sealed partial class MainWindow : Window
             Dispatcher.UIThread.Post(() =>
             {
                 if (cts != _current || cts.IsCancellationRequested) return;
-                if (v.Sending && StateLabel.Text != v.Status) ReadyControls();
+                if (job == Job.Stream && v.Sending && !_sending)
+                {
+                    ConfirmStream(request);
+                    ReadyControls();
+                }
                 ShowStatus(v);
             });
         }
@@ -328,6 +352,7 @@ public sealed partial class MainWindow : Window
         {
             if (cts.IsCancellationRequested && !error)
                 message = job == Job.Stream ? "送信を停止しました。" : "キャンセルしました。";
+            if (job == Job.Stream) EndStream(_closing);
             _current = null;
             Idle(message, error);
             if (_closing) Close();

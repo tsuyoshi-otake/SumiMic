@@ -4,7 +4,7 @@ namespace SumiMic;
 
 internal static class DesktopSettings
 {
-    private const string Key = @"Software\SumiMic";
+    internal const string Key = @"Software\SumiMic";
     private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
     internal static string StartupCommand => $"\"{Environment.ProcessPath}\" --tray";
 

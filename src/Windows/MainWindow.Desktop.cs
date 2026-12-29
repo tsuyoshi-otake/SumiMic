@@ -97,6 +97,7 @@ public sealed partial class MainWindow
         try
         {
             _settings = new PreferencesWindow { Icon = Icon };
+            _settings.ResumeChanged += ResumeChanged;
             await _settings.ShowDialog(this);
         }
         finally { _dialog = false; _settings = null; }

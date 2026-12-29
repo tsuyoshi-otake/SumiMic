@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text.Json;
 using SumiMic;
@@ -55,5 +56,25 @@ internal static class ReleaseChecks
         }
         finally { store.Delete(); }
         if (store.Exists) throw new Exception("Profile not deleted");
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        string keyName = @"Software\SumiMic-Test-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            var resume = new ResumeStore(keyName);
+            var wanted = new StreamResume("test mic", UsbAudio.Id, "AB12:CD34", true, true,
+                StreamResume.Profile(profile.Sample), 160, 70, 0, true);
+            resume.Write(wanted);
+            if (resume.Take() != wanted || resume.Take() != null) throw new Exception("Stream restore");
+            resume.Write(wanted);
+            resume.Write(null);
+            if (resume.Take() != null) throw new Exception("Stream stop");
+            using var key = Registry.CurrentUser.CreateSubKey(keyName);
+            key.SetValue("ActiveStreamV1", new byte[] { 1, 2, 3 }, RegistryValueKind.Binary);
+            try { resume.Take(); throw new Exception("Invalid stream state accepted"); }
+            catch (CryptographicException) { }
+            if (resume.Take() != null) throw new Exception("Invalid record retained");
+            Console.WriteLine("Windows DPAPI stream settings, single-use restore and stop OK");
+        }
+        finally { Registry.CurrentUser.DeleteSubKey(keyName, false); }
     }
 }

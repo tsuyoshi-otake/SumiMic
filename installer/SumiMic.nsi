@@ -394,6 +394,8 @@ Section "Uninstall"
   DeleteRegValue HKCU "${SETTINGS}" "Light"
   DeleteRegValue HKCU "${SETTINGS}" "CheckUpdates"
   DeleteRegValue HKCU "${SETTINGS}" "AutoInstall"
+  DeleteRegValue HKCU "${SETTINGS}" "ResumeSending"
+  DeleteRegValue HKCU "${SETTINGS}" "ActiveStreamV1"
   DeleteRegKey /ifempty HKCU "${SETTINGS}"
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SumiMic"
   ${If} $0 == '"$INSTDIR\SumiMic.exe" --tray'

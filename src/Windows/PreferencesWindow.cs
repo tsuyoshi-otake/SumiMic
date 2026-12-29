@@ -6,12 +6,15 @@ namespace SumiMic;
 
 public sealed partial class PreferencesWindow : Window
 {
+    internal event Action<bool>? ResumeChanged;
+
     public PreferencesWindow()
     {
         InitializeComponent();
         Build.Text = $"SumiMic {ReleaseUpdater.Current}";
         Dark.IsChecked = Application.Current!.RequestedThemeVariant != ThemeVariant.Light;
         Startup.IsChecked = DesktopSettings.Read("Startup");
+        ResumeSending.IsChecked = DesktopSettings.Read("ResumeSending", true);
         CheckUpdates.IsChecked = DesktopSettings.Read("CheckUpdates", true);
         AutoInstall.IsEnabled = CheckUpdates.IsChecked == true;
         AutoInstall.IsChecked = AutoInstall.IsEnabled && DesktopSettings.Read("AutoInstall");
@@ -40,6 +43,7 @@ public sealed partial class PreferencesWindow : Window
         }
         Bind(Dark, "Light", on => Application.Current!.RequestedThemeVariant = on ? ThemeVariant.Dark : ThemeVariant.Light);
         Bind(Startup, "Startup");
+        Bind(ResumeSending, "ResumeSending", on => ResumeChanged?.Invoke(on));
         Bind(CheckUpdates, "CheckUpdates", on =>
         {
             AutoInstall.IsEnabled = on;
