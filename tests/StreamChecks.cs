@@ -6,8 +6,9 @@ static class StreamChecks
     private sealed class HalfLevel(bool fail = false) : IFilter
     {
         public int BlockSamples => 480;
+        public float CorrectionDb => 0;
         public int Calls;
-        public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain)
+        public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel = false)
         {
             if (fail) throw new InvalidOperationException("simulated inference error");
             for (int i = 0; i < input.Length; i++) output[i] = input[i] * .5f * gain;
@@ -76,7 +77,7 @@ static class StreamChecks
     {
         var x = signal[..1920];
         float[] a = new float[640], b = new float[640], h = new float[2015];
-        var model = new Converter3(x.Length);
+        var model = new Converter3(x.Length, Dsp.Get());
         for (int i = 0; i < 300; ++i) { Scalar(x,a,h); model.Down(x,b); }
         Require(a.Zip(b).All(p=>Math.Abs(p.First-p.Second) < 2e-7), "FIR vs scalar");
         static double Us(Action run)
@@ -92,6 +93,6 @@ static class StreamChecks
             return values[2];
         }
         double scalar = Us(() => Scalar(x,a,h)), asm = Us(() => model.Down(x,b));
-        Console.WriteLine($"FIR 48 -> 16 kHz, 40 ms block: scalar C# {scalar:F2} us, SSE2 {asm:F2} us, ratio {scalar/asm:F2}x");
+        Console.WriteLine($"FIR 48 -> 16 kHz, 40 ms block: scalar C# {scalar:F2} us, {Dsp.Get().Mode} {asm:F2} us, ratio {scalar/asm:F2}x");
     }
 }

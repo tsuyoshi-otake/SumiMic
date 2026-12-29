@@ -8,3 +8,21 @@ EXPORTS
     sm_down3
     sm_up3
     sm_mix
+    sm_fft960_avx2
+    sm_dpdf_ola_avx2
+    sm_vox_ola_avx2
+    sm_down3_avx2
+    sm_up3_avx2
+    sm_mix_avx2
+    sm_fft960_avx512
+    sm_dpdf_ola_avx512
+    sm_vox_ola_avx512
+    sm_down3_avx512
+    sm_up3_avx512
+    sm_mix_avx512
+    sm_energy480
+    sm_ramp480
+    sm_energy480_avx2
+    sm_ramp480_avx2
+    sm_energy480_avx512
+    sm_ramp480_avx512

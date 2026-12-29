@@ -6,8 +6,9 @@ namespace SumiMic.Core;
 public interface IFilter : IDisposable
 {
     int BlockSamples { get; }
+    float CorrectionDb { get; }
     // 48 kHz, mono, normalized float. Both buffers must have BlockSamples values.
-    float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain);
+    float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel = false);
 }
 
 internal sealed class Network : IDisposable
@@ -55,7 +56,9 @@ public sealed class DpdfNet : IFilter
 {
     public int BlockSamples => 480;
     private readonly Network _net;
-    private readonly Stft _stft = new();
+    private readonly Stft _stft;
+    private readonly OutputLevel _level;
+    public float CorrectionDb => _level.CorrectionDb;
     private readonly float[] _frame = new float[960], _dry = new float[5 * 480];
     private readonly float[] _spec = new float[962], _enhanced = new float[962];
     private readonly OrtValue[] _in, _out;
@@ -63,8 +66,11 @@ public sealed class DpdfNet : IFilter
     private int _offset;
     private bool _first = true;
 
-    public DpdfNet(string folder)
+    public DpdfNet(string folder, DspMode mode = DspMode.Auto)
     {
+        var dsp = Dsp.Get(mode);
+        _level = new OutputLevel(dsp);
+        _stft = new Stft(dsp);
         _net = new(Path.Combine(folder, "dpdfnet2_48khz_hr.onnx"), 1);
         try
         {
@@ -80,7 +86,7 @@ public sealed class DpdfNet : IFilter
         catch { _net.Dispose(); throw; }
     }
 
-    public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain)
+    public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel = false)
     {
         if (input.Length != 480 || output.Length != 480) throw new ArgumentException();
         _frame.AsSpan(480).CopyTo(_frame);
@@ -100,7 +106,7 @@ public sealed class DpdfNet : IFilter
             (_in[1], _out[1]) = (_out[1], _in[1]);
             _stft.Synthesize(_enhanced, output);
             float a = Math.Clamp(strength, 0f, 1f);
-            peak = Dsp.Mix(output, dry, a * gain, (1 - a) * gain);
+            peak = _level.Apply(output, dry, a, gain, autoLevel);
         }
         _frame.AsSpan(480).CopyTo(dry);
         _offset = (_offset + 480) % _dry.Length;
@@ -116,11 +122,11 @@ public static class VoiceSample
 
     // Select the loudest three seconds in a four-second recording. Reject
     // samples with almost no activity or sustained hard clipping.
-    public static float[] Prepare(ReadOnlySpan<float> capture)
+    public static float[] Prepare(ReadOnlySpan<float> capture, DspMode mode = DspMode.Auto)
     {
         if (capture.Length != Count) throw new ArgumentException("録音は4秒必要です。");
         var speech = new float[Count / 3];
-        new Converter3(Count).Down(capture, speech);
+        new Converter3(Count, Dsp.Get(mode)).Down(capture, speech);
         try
         {
             double[] e = new double[Seconds * 100 + 1];

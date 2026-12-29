@@ -11,7 +11,7 @@ from models import MODELS, ROOT, digest, prepare, verify
 os.chdir(ROOT)
 BUILD, DIST = ROOT / "build", ROOT / "dist"
 WINDOWS = ROOT / "src" / "Windows"
-OUTPUT = "SumiMic-Windows-x64.zip"
+OUTPUT = "SumiMic-0.2.0-Windows-x64.zip"
 ZIG = [sys.executable, "-m", "ziglang"]
 
 

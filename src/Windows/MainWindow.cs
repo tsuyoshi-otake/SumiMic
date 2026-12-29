@@ -5,17 +5,24 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using SumiMic.Core;
 
 namespace SumiMic;
 
 public sealed partial class MainWindow : Window
 {
+    private sealed record DspChoice(DspMode Mode)
+    {
+        public override string ToString() => "DSP　" + DspSupport.Name(Mode);
+    }
+
     private readonly IAudio _audio;
     private bool _voice, _loading, _closing;
     private CancellationTokenSource? _current;
     private Job _job;
     private float[]? _sample;
     private float _strength = 1, _gain = 1;
+    private bool _autoLevel = true;
 
     public MainWindow() : this(new WindowsAudio()) { }
 
@@ -23,6 +30,9 @@ public sealed partial class MainWindow : Window
     {
         _audio = audio;
         InitializeComponent();
+        DspMode[] modes = [DspMode.Auto, DspMode.Avx512, DspMode.Avx2, DspMode.Sse2];
+        SimdPicker.ItemsSource = modes.Where(DspSupport.Supports).Select(m => new DspChoice(m)).ToArray();
+        SimdPicker.SelectedIndex = 0;
         Opened += async (_, _) =>
         {
             if (Screens.ScreenFromWindow(this) is { } screen)
@@ -36,6 +46,11 @@ public sealed partial class MainWindow : Window
         VoiceMode.Click += (_, _) => Mode(true);
         Strength.ValueChanged += (_, _) => Levels();
         Gain.ValueChanged += (_, _) => Levels();
+        AutoLevel.IsCheckedChanged += (_, _) =>
+        {
+            Volatile.Write(ref _autoLevel, AutoLevel.IsChecked == true);
+            ShowCorrection(null);
+        };
         Enroll.Click += async (_, _) => await Run(Job.Enroll);
         Forget.Click += (_, _) => { ForgetSample(); Idle("声の見本を削除しました。"); };
         Preview.Click += async (_, _) => await Run(Job.Test);
@@ -61,6 +76,14 @@ public sealed partial class MainWindow : Window
         Volatile.Write(ref _gain, (float)Gain.Value / 100);
         StrengthValue.Text = $"{Strength.Value:0}%";
         GainValue.Text = $"{Gain.Value:0}%";
+        ShowCorrection(null);
+    }
+
+    private void ShowCorrection(float? db)
+    {
+        AutoValue.Text = Gain.Value == 0 ? "ミュート" : !_autoLevel ? "手動で調整"
+            : db is float value ? $"補正 {value:+0.0;-0.0;0.0} dB"
+            : "小さな声を上げ、大きな声を抑えます";
     }
 
     private void ForgetSample()
@@ -88,8 +111,8 @@ public sealed partial class MainWindow : Window
         Input.IsEnabled = ready && mic;
         Cable.IsEnabled = ready && cable;
         Setup.IsEnabled = Refresh.IsEnabled = NoiseMode.IsEnabled = VoiceMode.IsEnabled = ready;
-        Block.IsEnabled = ready;
-        NoiseOptions.IsEnabled = Gain.IsEnabled = ready || (_current != null && _job == Job.Stream);
+        SimdPicker.IsEnabled = Block.IsEnabled = ready;
+        NoiseOptions.IsEnabled = AutoLevel.IsEnabled = Gain.IsEnabled = ready || (_current != null && _job == Job.Stream);
         Enroll.IsEnabled = ready && mic;
         Forget.IsEnabled = ready;
         Forget.IsVisible = _sample != null;
@@ -120,6 +143,7 @@ public sealed partial class MainWindow : Window
     private void ShowStatus(Update info, bool error = false)
     {
         StateLabel.Text = info.Status;
+        ShowCorrection(info.Sending ? info.CorrectionDb : null);
         Dot.Fill = Brush.Parse(error ? "#FF8A80" : info.Sending ? "#67EBB6" : _current != null ? "#F1C567" : "#A3B5CC");
         Message.Foreground = Brush.Parse(error ? "#FFB8AD" : "#D1DFF1");
         Message.Text = info.Text;
@@ -180,8 +204,9 @@ public sealed partial class MainWindow : Window
         ReadyControls();
         ShowStatus(new("準備中", "マイクを準備しています。"));
         var request = new Request(job, mic.Id, (Cable.SelectedItem as Device)?.Id, _voice, _sample,
-            Block.SelectedIndex == 1 ? 40 : 80, _strength, _gain,
-            () => (Volatile.Read(ref _strength), Volatile.Read(ref _gain)));
+            Block.SelectedIndex == 1 ? 40 : 80, _strength, _gain, _autoLevel,
+            () => (Volatile.Read(ref _strength), Volatile.Read(ref _gain), Volatile.Read(ref _autoLevel)),
+            (SimdPicker.SelectedItem as DspChoice)?.Mode ?? DspMode.Auto);
         string? message = null;
         bool error = false;
         double previewMs = 0;
@@ -270,7 +295,7 @@ public sealed partial class MainWindow : Window
         Link("VB-Audio 公式サイトを開く ↗", "https://vb-audio.com/Cable/");
         Line("2.  Windows の既定の出力はヘッドホンのままにします。SumiMic の入力にマイク、出力先に CABLE Input を選び、送信を開始します。");
         Line("3.  Discord のユーザー設定 → 音声・ビデオで入力デバイスを CABLE Output に設定し、マイクテストを行います。出力はヘッドホンのままにします。");
-        Line("二重処理を避けるため、まず Discord のノイズ抑制をオフにして試してください。");
+        Line("二重処理を避けるため、まず Discord のノイズ抑制と、設定にあれば自動ゲイン調整をオフにして試してください。");
         Line("DLL エラーが出る場合");
         Link("Microsoft Visual C++ 再頒布可能パッケージの案内 ↗", "https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist");
         await guide.ShowDialog(this);

@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <ApplicationIcon>App.ico</ApplicationIcon>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>SumiMic</Product>
     <Description>Discord 用のマイクノイズ除去</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>

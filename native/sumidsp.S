@@ -1,4 +1,4 @@
-// SumiMic signal path. Intel syntax, x86-64 SSE2, no CRT, heap or global state.
+// SumiMic signal path. Intel syntax, x86-64 SSE2 / AVX2 / AVX-512F, no CRT, heap or global state.
 // Leaf functions use only Win64 volatile registers. ELF tests enter through
 // a register shuffle. Pointers may be unaligned. The caller owns all buffers.
 .intel_syntax noprefix
@@ -51,10 +51,11 @@ ENTRY sm_mirror
     jne .Lmirror
     ret
 
-// Mixed-radix DIT FFT. Two interleaved complex numbers per XMM register.
-// Each stage has a packed table of [cos0,cos0,cos1,cos1] and
-// [-sin0,sin0,-sin1,sin1] for each nonzero leg. Angles are negative.
-.macro LEG offset
+// Mixed-radix DIT FFT. The plan packs 2, 4 or 8 complex values per vector.
+// Each leg stores a vector of duplicated cosines followed by signed sines.
+// Multiplication and addition stay separate to match SSE2 rounding.
+.macro LEG offset, vec, bytes
+.ifc \vec,legacy
     movups xmm1, [rcx+r11+\offset]
     movaps xmm2, xmm1
     shufps xmm2, xmm2, 0xb1
@@ -64,32 +65,48 @@ ENTRY sm_mirror
     mulps xmm2, xmm4
     addps xmm1, xmm2
     addps xmm0, xmm1
-    add r10, 32
+.else
+    vmovups \vec\()1, [rcx+r11+\offset]
+    vpermilps \vec\()2, \vec\()1, 0xb1
+    vmulps \vec\()1, \vec\()1, [r10]
+    vmulps \vec\()2, \vec\()2, [r10+\bytes]
+    vaddps \vec\()1, \vec\()1, \vec\()2
+    vaddps \vec\()0, \vec\()0, \vec\()1
+.endif
+    add r10, 2*\bytes
 .endm
 
-.macro STAGE step, radix
+.macro STAGE step, radix, vec=legacy, bytes=16
     mov eax, 7680
 .Lgroup\@:
     mov r10, r8
     xor r9d, r9d
     xor r11d, r11d
 .Lpair\@:
+.ifc \vec,legacy
     movups xmm0, [rcx+r11]
-    LEG (8*\step)
+.else
+    vmovups \vec\()0, [rcx+r11]
+.endif
+    LEG (8*\step), \vec, \bytes
     .if \radix >= 3
-        LEG (16*\step)
+        LEG (16*\step), \vec, \bytes
     .endif
     .if \radix == 5
-        LEG (24*\step)
-        LEG (32*\step)
+        LEG (24*\step), \vec, \bytes
+        LEG (32*\step), \vec, \bytes
     .endif
+.ifc \vec,legacy
     movups [rdx+r9], xmm0
-    add r11d, 16
+.else
+    vmovups [rdx+r9], \vec\()0
+.endif
+    add r11d, \bytes
     cmp r11d, (8*\step)
     jne .Lnext\@
     xor r11d, r11d
 .Lnext\@:
-    add r9d, 16
+    add r9d, \bytes
     cmp r9d, (8*\step*\radix)
     jne .Lpair\@
     add rcx, (8*\step*\radix)
@@ -195,6 +212,10 @@ ENTRY sm_vox_ola
     add eax, 64
     cmp eax, (4*\length)
     jne .Ldot\@
+    REDUCE_SSE
+.endm
+
+.macro REDUCE_SSE
     addps xmm0, xmm1
     addps xmm2, xmm3
     addps xmm0, xmm2
@@ -285,6 +306,9 @@ ENTRY sm_mix
     maxss xmm0, xmm1
 .Lmix_end:
     ret
+
+#include "wide.inc"
+#include "levels.inc"
 
 #ifndef _WIN32
 .section .note.GNU-stack,"",@progbits

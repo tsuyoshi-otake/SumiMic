@@ -5,29 +5,33 @@ namespace SumiMic.Core;
 public sealed class VoxLock : IFilter
 {
     private readonly VoxStream _model;
+    private readonly OutputLevel _level;
+    public float CorrectionDb => _level.CorrectionDb;
     private readonly Converter3 _decimator, _interpolator;
     private readonly float[] _low, _clean, _silence;
     public int BlockSamples => _silence.Length;
 
-    public VoxLock(string folder, float[] sample, int milliseconds = 80, int threads = 1)
+    public VoxLock(string folder, float[] sample, int milliseconds = 80, int threads = 1, DspMode mode = DspMode.Auto)
     {
         if (milliseconds is not (40 or 80)) throw new ArgumentOutOfRangeException(nameof(milliseconds));
+        var dsp = Dsp.Get(mode);
+        _level = new OutputLevel(dsp);
         _low = new float[milliseconds * 16];
         _clean = new float[_low.Length];
         _silence = new float[milliseconds * 48];
-        _decimator = new Converter3(BlockSamples);
-        _interpolator = new Converter3(BlockSamples);
-        _model = new VoxStream(folder, sample, _low.Length, threads);
+        _decimator = new Converter3(BlockSamples, dsp);
+        _interpolator = new Converter3(BlockSamples, dsp);
+        _model = new VoxStream(folder, sample, _low.Length, threads, dsp);
     }
 
-    public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain)
+    public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel = false)
     {
         if (input.Length != BlockSamples || output.Length != BlockSamples) throw new ArgumentException();
         _decimator.Down(input, _low);
         _model.Process(_low, _clean);
         _interpolator.Up(_clean, output);
         // No dry path in speaker mode, even at minimum strength or during stalls.
-        return Dsp.Mix(output, _silence, gain, 0);
+        return _level.Apply(output, _silence, 1, gain, autoLevel);
     }
 
     public void Dispose() => _model.Dispose();
@@ -39,6 +43,7 @@ internal sealed unsafe class VoxStream : IDisposable
 {
     private const int Hop = 128, Tail = 384;
     private readonly int _length;
+    private readonly Dsp _dsp;
     private readonly Network _net;
     private readonly OrtValue[] _in, _out;
     private readonly float[] _wav, _head, _frames, _firstFrames, _overlap = new float[Tail];
@@ -64,10 +69,11 @@ internal sealed unsafe class VoxStream : IDisposable
         return g;
     }
 
-    internal VoxStream(string folder, float[] voice, int length, int threads)
+    internal VoxStream(string folder, float[] voice, int length, int threads, Dsp dsp)
     {
         if (voice.Length != 48000 || length is not (640 or 1280) || threads is < 1 or > 4)
             throw new ArgumentException("VoxLock の声の見本またはブロック長が不正です。");
+        _dsp = dsp;
         _length = length;
         _wav = new float[length + Tail];
         _head = new float[length + 256];
@@ -119,7 +125,7 @@ internal sealed unsafe class VoxStream : IDisposable
             {
                 int offset = (j + (_first ? 1 : 0)) * Hop;
                 int phase = _first ? Math.Min(j, 3) : 3;
-                Dsp.sm_vox_ola(x + 512 * j, o, y + offset, g + phase * Hop);
+                _dsp.VoxOla(x + 512 * j, o, y + offset, g + phase * Hop);
             }
         }
         if (_first) output[..Tail].Clear();

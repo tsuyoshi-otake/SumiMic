@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using SumiMic;
+using SumiMic.Core;
 
 AppBuilder.Configure<App>().UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
@@ -37,9 +38,12 @@ void Click(string name)
 }
 void Shot(string name)
 {
-    Dispatcher.UIThread.RunJobs();
-    Thread.Sleep(65);
-    Dispatcher.UIThread.RunJobs();
+    for (int tick = 0; tick < 3; tick++)
+    {
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+    }
     using var frame = w.CaptureRenderedFrame();
     Directory.CreateDirectory("build");
     frame!.Save($"build/{name}.png");
@@ -49,39 +53,64 @@ var preview = B("Preview");
 w.Show();
 Until(() => preview.IsEnabled);
 Assert(!Find<ComboBox>("Cable").IsEnabled && start.Content?.ToString()?.Contains("VB-CABLE") == true, "missing cable");
+var picker = Find<ComboBox>("SimdPicker");
+var agc = Find<CheckBox>("AutoLevel");
+Assert(agc.IsChecked == true, "AGC defaults on");
+agc.IsChecked = false;
+Assert(picker.SelectedIndex == 0 && picker.SelectedItem!.ToString() == "DSP　" + DspSupport.Name(DspMode.Auto), "auto DSP");
+Assert(picker.ItemCount == Enum.GetValues<DspMode>().Count(DspSupport.Supports), "only available modes");
+for (int i = 1; i < picker.ItemCount; i++)
+{
+    picker.SelectedIndex = i;
+    Click("Preview");
+    Until(() => preview.IsEnabled);
+    Assert(!io.Last!.AutoLevel && io.Last.Processing != DspMode.Auto && DspSupport.Supports(io.Last.Processing)
+        && picker.SelectedItem!.ToString() == "DSP　" + DspSupport.Name(io.Last.Processing), "selected DSP for preview");
+}
+picker.SelectedIndex = 0;
+agc.IsChecked = true;
 Click("Preview");
 Until(() => preview.IsEnabled);
 Assert(Find<TextBlock>("Message").Text!.Contains("CPU"), "slow preview advice");
-Assert(io.Last is {Job: Job.Test, OutputId: null, InputId: "mic", Isolate: false}, "offline preview");
+Assert(io.Last is {Job: Job.Test, AutoLevel: true, OutputId: null, InputId: "mic", Isolate: false}, "offline preview");
 io.Cable = true;
 Click("Refresh");
 Until(() => preview.IsEnabled);
 Assert(Find<ComboBox>("Cable").SelectedIndex == 0, "auto select cable");
 Shot("screen");
+picker.SelectedIndex = 1;
+var expectedChoice = DspSupport.Best;
 Click("VoiceMode");
 Assert(!preview.IsEnabled, "no unenrolled preview");
 Click("Enroll");
 Until(() => preview.IsEnabled);
-Assert(io.Last!.Job == Job.Enroll, "enroll");
+Assert(io.Last!.Job == Job.Enroll && io.Last.Processing == expectedChoice, "enroll");
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
 Assert(io.Last is {Job: Job.Stream, Isolate: true, BlockMs: 80, Voice.Length:48000, OutputId:"vb"}, "voice stream");
+Assert(!picker.IsEnabled && io.Last.Processing == expectedChoice, "DSP locked during stream");
 Assert(!preview.IsEnabled && !B("VoiceMode").IsEnabled && Find<Slider>("Gain").IsEnabled, "lock controls");
+Assert(agc.IsEnabled && io.Last.AutoLevel && Find<TextBlock>("AutoValue").Text!.Contains("dB"), "live correction");
+Shot("voice");
+agc.IsChecked = false;
+Assert(!io.Last.Levels().autoLevel, "live manual");
+agc.IsChecked = true;
+Assert(io.Last.Levels().autoLevel, "live automatic");
 Find<Slider>("Gain").Value = 125;
 Assert(io.Last.Levels().gain == 1.25f, "live gain");
-Shot("voice");
 Click("Start");
 Until(() => preview.IsEnabled);
 var oldVoice = io.Last.Voice!;
 Click("Forget");
 Assert(!preview.IsEnabled && oldVoice.All(x=>x==0), "forget sample");
+picker.SelectedIndex = 0;
 Click("NoiseMode");
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
-Assert(io.Last is {Isolate:false, Voice:null}, "noise stream");
+Assert(io.Last is {Isolate:false, Voice:null, Processing:DspMode.Auto}, "noise stream");
 w.Close();
 Until(() => !w.IsVisible);
-Console.WriteLine("UI routing, offline preview, enrollment, levels, cancel, close OK");
+Console.WriteLine("UI DSP selection, automatic levels, routing, offline preview, enrollment, levels, cancel, close OK");
 
 sealed class FakeAudio : IAudio
 {
@@ -96,7 +125,7 @@ sealed class FakeAudio : IAudio
         if (r.Job == Job.Test) report(new("試聴中", "", TimeMs: 12));
         if (r.Job == Job.Stream)
         {
-            report(new("送信中", "Discord の入力デバイスに CABLE Output を選んでください。", .29f,.13f, 48.5,0,true));
+            report(new("送信中", "Discord の入力デバイスに CABLE Output を選んでください。", .29f,.13f, 48.5,0,true,3.2f));
             stop.WaitHandle.WaitOne();
         }
         return null;

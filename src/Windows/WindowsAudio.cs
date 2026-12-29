@@ -13,9 +13,11 @@ internal record Device(string Id, string Name)
 internal record Endpoints(Device[] Inputs, Device[] Cables, string? Preferred);
 internal enum Job { Enroll, Test, Stream }
 internal record Request(Job Job, string InputId, string? OutputId, bool Isolate,
-    float[]? Voice, int BlockMs, float Strength, float Gain, Func<(float strength, float gain)> Levels);
+    float[]? Voice, int BlockMs, float Strength, float Gain, bool AutoLevel,
+    Func<(float strength, float gain, bool autoLevel)> Levels,
+    DspMode Processing = DspMode.Auto);
 internal record Update(string Status, string Text, float Input = 0, float Output = 0,
-    double TimeMs = 0, int Gaps = 0, bool Sending = false);
+    double TimeMs = 0, int Gaps = 0, bool Sending = false, float CorrectionDb = 0);
 internal interface IAudio
 {
     Endpoints List();
@@ -63,8 +65,8 @@ internal sealed class WindowsAudio : IAudio
         string path = Path.Combine(AppContext.BaseDirectory, "models");
         return request.Isolate
             ? new VoxLock(path, request.Voice ?? throw new InvalidOperationException("先に声を登録してください。"),
-                request.BlockMs, 1)
-            : new DpdfNet(path);
+                request.BlockMs, 1, request.Processing)
+            : new DpdfNet(path, request.Processing);
     }
 
     public float[]? Run(Request r, Action<Update> report, CancellationToken stop)
@@ -81,13 +83,23 @@ internal sealed class WindowsAudio : IAudio
             {
                 Record(mic, audio, true, report, stop);
                 stop.ThrowIfCancellationRequested();
-                return VoiceSample.Prepare(audio);
+                return VoiceSample.Prepare(audio, r.Processing);
             }
             finally { Array.Clear(audio); }
         }
 
         report(new("準備中", "端末内でモデルを読み込んでいます。"));
         using var filter = Load(r);
+        // Run both the first-block and steady-state paths before opening WASAPI.
+        // JIT, lazy native initialization and the first model run then consume
+        // no capture queue space. The silent prefix never reaches either sink.
+        var silence = new float[filter.BlockSamples];
+        var discard = new float[filter.BlockSamples];
+        for (int i = 0; i < 2; i++)
+        {
+            stop.ThrowIfCancellationRequested();
+            filter.Process(silence, discard, r.Strength, r.Gain, r.AutoLevel);
+        }
         stop.ThrowIfCancellationRequested();
         if (r.Job == Job.Stream)
         {
@@ -115,7 +127,7 @@ internal sealed class WindowsAudio : IAudio
     private static void Stream(MMDevice mic, MMDevice cable, IFilter filter,
         Request r, Action<Update> report, CancellationToken stop)
     {
-        using var pump = new AudioPump(filter, r.Strength, r.Gain);
+        using var pump = new AudioPump(filter, r.Strength, r.Gain, r.AutoLevel);
         using var render = Player(cable);
         using var capture = Capture(mic);
         var ended = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -133,14 +145,14 @@ internal sealed class WindowsAudio : IAudio
             while (!stop.WaitHandle.WaitOne(75))
             {
                 if (ended.Task.IsCompleted) throw ended.Task.Result;
-                (pump.Strength, pump.Gain) = r.Levels();
+                (pump.Strength, pump.Gain, pump.AutoLevel) = r.Levels();
                 var s = pump.Status();
                 if (s.error != null) throw s.error;
                 double budget = filter.BlockSamples / 48.0;
                 report(new("送信中", s.ms > budget * .93
                     ? "処理負荷が高くなっています。音切れが続くと送信を停止します。"
                     : "Discord の入力デバイスに CABLE Output を選んでください。",
-                    s.input, s.output, s.ms, s.gaps, true));
+                    s.input, s.output, s.ms, s.gaps, true, s.correction));
             }
         }
         finally
@@ -214,7 +226,7 @@ internal sealed class WindowsAudio : IAudio
                 stop.ThrowIfCancellationRequested();
                 if (i % (Rate / 5) == 0)
                     report(new("処理中", $"試聴用に音声を処理しています。{i * 100 / y.Length}%"));
-                filter.Process(i < x.Length ? x.AsSpan(i,n) : pad, y.AsSpan(i,n), r.Strength, r.Gain);
+                filter.Process(i < x.Length ? x.AsSpan(i,n) : pad, y.AsSpan(i,n), r.Strength, r.Gain, r.AutoLevel);
             }
             double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds * n / y.Length;
             var samples = MemoryMarshal.Cast<byte,float>(stereo.AsSpan());

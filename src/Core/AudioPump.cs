@@ -9,7 +9,8 @@ public sealed class AudioPump : IDisposable
     private readonly object _gate = new();
     private readonly Fifo _capture, _playback;
     private readonly IFilter _filter;
-    private float _strength, _gain;
+    private float _strength, _gain, _correction;
+    private bool _autoLevel;
     private readonly Thread _worker;
     private readonly int _prebuffer;
     private bool _stopped, _playing;
@@ -21,9 +22,12 @@ public sealed class AudioPump : IDisposable
     public float Gain { get => Volatile.Read(ref _gain); set => Volatile.Write(ref _gain, Math.Clamp(value, 0, 2)); }
     public float Strength { get => Volatile.Read(ref _strength); set => Volatile.Write(ref _strength, Math.Clamp(value, 0, 1)); }
 
-    public AudioPump(IFilter filter, float strength, float gain)
+    public bool AutoLevel { get => Volatile.Read(ref _autoLevel); set => Volatile.Write(ref _autoLevel, value); }
+
+    public AudioPump(IFilter filter, float strength, float gain, bool autoLevel = false)
     {
         _filter = filter;
+        AutoLevel = autoLevel;
         Strength = Math.Clamp(strength, 0, 1);
         Gain = Math.Clamp(gain, 0, 2);
         int block = filter.BlockSamples;
@@ -36,7 +40,7 @@ public sealed class AudioPump : IDisposable
         _worker.Start();
     }
 
-    public (float input, float output, double ms, int gaps, Exception? error) Status()
+    public (float input, float output, double ms, int gaps, Exception? error, float correction) Status()
     {
         lock (_gate)
         {
@@ -44,7 +48,7 @@ public sealed class AudioPump : IDisposable
                 Fail(new TimeoutException("マイクの入力が途切れました。接続を確認してください。"));
             if (!_stopped && Environment.TickCount64 - _renderTicks > 4000)
                 Fail(new TimeoutException("仮想ケーブルへの出力が途切れました。接続を確認してください。"));
-            var meter = (_inPeak, _outPeak, _ms, _gaps, _failure);
+            var meter = (_inPeak, _outPeak, _ms, _gaps, _failure, _correction);
             _inPeak = _outPeak = 0;
             return meter;
         }
@@ -123,7 +127,7 @@ public sealed class AudioPump : IDisposable
                     _capture.Read(x);
                 }
                 long start = Stopwatch.GetTimestamp();
-                float peak = _filter.Process(x, y, Strength, Gain);
+                float peak = _filter.Process(x, y, Strength, Gain, AutoLevel);
                 double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 lock (_gate)
                 {
@@ -136,6 +140,7 @@ public sealed class AudioPump : IDisposable
                     }
                     _playback.Write(y);
                     _ms = _ms == 0 ? ms : .92 * _ms + .08 * ms;
+                    _correction = _filter.CorrectionDb;
                     _outPeak = Math.Max(peak, _outPeak);
                 }
             }
