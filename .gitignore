@@ -3,6 +3,7 @@
 .vs/
 build/
 models/*.onnx
+models/*.ort
 dist/
 *.user
 *.zip

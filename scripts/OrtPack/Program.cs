@@ -1,0 +1,25 @@
+using Microsoft.ML.OnnxRuntime;
+
+// Run only at build time. Stay below ALL to avoid CPU-dependent NCHWc
+// layouts. Use the exact same ORT version as the shipped runtime.
+if (args.Length < 2) throw new ArgumentException("Expected output folder and ONNX files");
+Directory.CreateDirectory(args[0]);
+foreach (string file in args.Skip(1))
+{
+    string packed = Path.Combine(args[0], Path.ChangeExtension(Path.GetFileName(file), ".ort"));
+    using var options = new SessionOptions
+    {
+        InterOpNumThreads = 1, IntraOpNumThreads = 1,
+        OptimizedModelFilePath = packed,
+        GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_EXTENDED
+    };
+    options.AddSessionConfigEntry("session.save_model_format", "ORT");
+    using var original = new InferenceSession(file, options);
+    using var check = new SessionOptions { InterOpNumThreads = 1, IntraOpNumThreads = 1 };
+    check.AddSessionConfigEntry("session.use_memory_mapped_ort_model", "1");
+    check.AddSessionConfigEntry("session.use_ort_model_bytes_for_initializers", "1");
+    using var mapped = new InferenceSession(packed, check);
+    if (!original.InputNames.SequenceEqual(mapped.InputNames) || !original.OutputNames.SequenceEqual(mapped.OutputNames))
+        throw new InvalidDataException("Changed inference interface for " + file);
+    Console.WriteLine($"Verified ORT model {Path.GetFileName(packed)}");
+}

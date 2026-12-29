@@ -119,9 +119,9 @@
             <TextBlock Grid.Row="1" Text="マイク" VerticalAlignment="Center"/>
             <ComboBox Grid.Row="1" Grid.Column="1" x:Name="Input" PlaceholderText="マイクが見つかりません" AutomationProperties.Name="入力マイク"/>
             <TextBlock Grid.Row="2" Text="出力先" VerticalAlignment="Center"/>
-            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="Cable" PlaceholderText="VB-CABLE が見つかりません" AutomationProperties.Name="仮想ケーブルの出力先"/>
+            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="Cable" PlaceholderText="出力先を選択してください" AutomationProperties.Name="仮想マイクの出力先"/>
             <Grid Grid.Row="3" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto">
-              <TextBlock VerticalAlignment="Center" Classes="muted" x:Name="DiscordHint" TextWrapping="Wrap" Text="Discord の入力デバイス　→　CABLE Output"/>
+              <TextBlock VerticalAlignment="Center" Classes="muted" x:Name="DiscordHint" TextWrapping="Wrap" Text="Discord / Teams のマイク　→　SumiMic"/>
               <Button Grid.Column="1" Classes="link" x:Name="Setup" Content="接続手順"/>
             </Grid>
           </Grid>

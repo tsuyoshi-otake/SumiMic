@@ -21,6 +21,12 @@ static double Snr(ReadOnlySpan<float> reference, ReadOnlySpan<float> estimate)
 
 static float[] Read(string f) => MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(f)).ToArray();
 
+if (args.Length == 3 && args[0] == "--memory")
+{
+    MemoryChecks.Run(args[1], args[2]);
+    return;
+}
+
 if (args.Length >= 2 && args[0] == "--bench")
 {
     InferenceBench.Run(args[1], args.Length > 2 ? args[2] : null);
@@ -86,6 +92,7 @@ Require(VoiceSample.Prepare(Noise(VoiceSample.Count)).Length == 48000, "voice le
 Console.WriteLine("FFT vs DFT, STFT, clipping, resampling and enrollment OK");
 StreamChecks.Run(signal);
 PlayoutChecks.Run();
+UsbChecks.Run();
 StreamChecks.Benchmark(signal);
 SimdChecks.Benchmark(signal);
 bool all = args.Contains("--all");
@@ -99,6 +106,8 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
 {
     Console.WriteLine($"Testing {mode} with ONNX");
     var dsp = Dsp.Get(mode);
+    // Compare the in-place preview on wide SIMD with separate buffers on SSE2.
+    bool inPlace = mode != DspMode.Sse2;
     // Keep synthetic test inputs identical across modes.
     random = new Random(176);
     var watch = new Stopwatch();
@@ -110,10 +119,10 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
     using (var net = new DpdfNet(folder, mode))
     {
         var input = data == null ? Noise(480*50) : Read(Path.Combine(data,"keys48.f32"));
-        var y = new float[input.Length];
+        var y = inPlace ? input.ToArray() : new float[input.Length];
         watch.Restart();
         for (int i = 0; i < y.Length; i += 480)
-            net.Process(input.AsSpan(i,480), y.AsSpan(i,480), 1, 1);
+            net.Process((inPlace ? y : input).AsSpan(i,480), y.AsSpan(i,480), 1, 1);
         Console.WriteLine($"DPDFNet2 {watch.Elapsed.TotalMilliseconds*480/y.Length:F2} ms/10ms");
         Compare("DPDFNet2", y);
         Require(y.All(float.IsFinite), "DPDF finite");
@@ -162,9 +171,9 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
         int size = net.BlockSamples;
         var x = data == null ? Noise(size*3) : Read(Path.Combine(data, "talk48.f32"));
         if (x.Length % size != 0) Array.Resize(ref x, (x.Length / size + 1) * size);
-        var y = new float[x.Length];
+        var y = inPlace ? x.ToArray() : new float[x.Length];
         for (int i = 0; i < x.Length; i += size)
-            net.Process(x.AsSpan(i,size), y.AsSpan(i,size), 0, 1);
+            net.Process((inPlace ? y : x).AsSpan(i,size), y.AsSpan(i,size), 0, 1);
         Compare($"VoxLock resampled {ms}", y);
         Require(y.All(float.IsFinite) && y.Take(1152).All(v=>v==0), "VoxLock routing");
         if (data != null)

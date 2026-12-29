@@ -5,18 +5,41 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import shutil
+import urllib.request
 from zipfile import ZipFile, ZIP_DEFLATED
 from models import MODELS, ROOT, digest, prepare, verify
 
 os.chdir(ROOT)
 BUILD, DIST = ROOT / "build", ROOT / "dist"
 WINDOWS = ROOT / "src" / "Windows"
-OUTPUT = "SumiMic-0.3.0-Windows-x64.zip"
+OUTPUT = "SumiMic-0.4.0-Windows-x64.zip"
+INSTALLER = "USBip-0.9.8.1-x64.exe"
+RELEASE = "https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/"
+INSTALLER_HASH = "38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a"
 ZIG = [sys.executable, "-m", "ziglang"]
 
 
 def run(*args):
     subprocess.run(args, check=True)
+
+
+def driver_package():
+    # Bundle the interactive upstream setup unchanged. Never run it here.
+    folder = BUILD / "driver"
+    folder.mkdir(exist_ok=True)
+    installer = folder / INSTALLER
+    if not installer.exists():
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            path = Path(tmp) / INSTALLER
+            with urllib.request.urlopen(RELEASE + INSTALLER, timeout=120) as response, path.open("wb") as f:
+                shutil.copyfileobj(response, f)
+            if digest(path) != INSTALLER_HASH:
+                raise ValueError("USBip setup SHA-256 mismatch")
+            path.replace(installer)
+    if digest(installer) != INSTALLER_HASH:
+        raise ValueError("USBip setup SHA-256 mismatch")
+    return installer
 
 
 def notices():
@@ -56,6 +79,7 @@ def main():
     BUILD.mkdir(exist_ok=True)
     DIST.mkdir(exist_ok=True)
     prepare()
+    installer = driver_package()
     run(*ZIG, "cc", "-target", "x86_64-windows-gnu", "-c", "native/sumidsp.S", "-o", "build/sumidsp.obj")
     run(*ZIG, "lld-link", "/dll", "/noentry", "/machine:x64", "/dynamicbase", "/nxcompat",
         "/def:native/sumidsp.def", "/out:build/sumidsp.dll", "build/sumidsp.obj")
@@ -66,6 +90,9 @@ def main():
             "-p:UsedAvaloniaProducts=", "-p:DebugType=None", "-o", out)
         for filename in MODELS:
             verify(out / "models" / filename)
+        packed = Path(temp) / "packed"
+        run("dotnet", "run", "--project", "scripts/OrtPack", "-c", "Release", "--",
+            packed, *(out / "models" / name for name in MODELS))
         for filename in ("SumiMic.exe", "sumidsp.dll", "onnxruntime.dll", "libSkiaSharp.dll",
                          "libHarfBuzzSharp.dll", "av_libglesv2.dll"):
             with (out / filename).open("rb") as f:
@@ -80,8 +107,13 @@ def main():
             for f in sorted(out.glob("*")):
                 if f.suffix.lower() in (".exe", ".dll"):
                     z.write(f, "SumiMic/" + f.name)
+            sums = []
             for name in MODELS:
-                z.write(out / "models" / name, "SumiMic/models/" + name)
+                model = packed / Path(name).with_suffix(".ort")
+                z.write(model, "SumiMic/models/" + model.name)
+                sums.append(f"{digest(model)}  {model.name}\n")
+            z.writestr("SumiMic/models/SHA256SUMS.txt", "".join(sums))
+            z.write(installer, "SumiMic/driver/" + installer.name)
             for f in sorted((ROOT / "licenses").glob("*.txt")):
                 z.write(f, "SumiMic/licenses/" + f.name)
             for f, rel in notices():

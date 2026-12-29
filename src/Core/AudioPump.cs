@@ -13,7 +13,8 @@ public sealed class AudioPump : IDisposable
     private float _strength, _gain, _correction;
     private bool _autoLevel;
     private readonly Thread _worker;
-    private bool _stopped;
+    private readonly bool _onDemand;
+    private bool _stopped, _reading;
     private Exception? _failure;
     private float _inPeak, _outPeak;
     private double _ms;
@@ -23,9 +24,10 @@ public sealed class AudioPump : IDisposable
 
     public bool AutoLevel { get => Volatile.Read(ref _autoLevel); set => Volatile.Write(ref _autoLevel, value); }
 
-    public AudioPump(IFilter filter, float strength, float gain, bool autoLevel = false, DspMode mode = DspMode.Auto)
+    public AudioPump(IFilter filter, float strength, float gain, bool autoLevel = false, DspMode mode = DspMode.Auto, bool onDemand = false)
     {
         _filter = filter;
+        _onDemand = onDemand;
         AutoLevel = autoLevel;
         Strength = Math.Clamp(strength, 0, 1);
         Gain = Math.Clamp(gain, 0, 2);
@@ -43,7 +45,7 @@ public sealed class AudioPump : IDisposable
         {
             if (!_stopped && Environment.TickCount64 - _ticks > 4000)
                 Fail(new TimeoutException("マイクの入力が途切れました。接続を確認してください。"));
-            if (!_stopped && Environment.TickCount64 - _renderTicks > 4000)
+            if (!_stopped && !_onDemand && Environment.TickCount64 - _renderTicks > 4000)
                 Fail(new TimeoutException("仮想ケーブルへの出力が途切れました。接続を確認してください。"));
             var meter = (_inPeak, _outPeak, _ms, _playback.Gaps, _failure, _correction, _playback.Count / 48);
             _inPeak = _outPeak = 0;
@@ -102,6 +104,30 @@ public sealed class AudioPump : IDisposable
         }
     }
 
+    // A USB microphone has no render clock while no call is using it.
+    // Keep the model warm, but do not retain speech from before the call.
+    internal void PullMono(Span<float> mono)
+    {
+        lock (_gate)
+        {
+            if (_stopped) { mono.Clear(); return; }
+            long now = Environment.TickCount64;
+            if (_onDemand && now - _renderTicks > 200) _playback.Clear();
+            _reading = true;
+            _renderTicks = now;
+            _playback.ReadMono(mono);
+        }
+    }
+
+    internal void PauseOutput()
+    {
+        lock (_gate)
+        {
+            _reading = false;
+            _playback.Clear();
+        }
+    }
+
     private void Work()
     {
         int n = _filter.BlockSamples;
@@ -123,7 +149,12 @@ public sealed class AudioPump : IDisposable
                 lock (_gate)
                 {
                     if (_stopped) break;
-                    _playback.Write(y);
+                    if (_onDemand && _reading && Environment.TickCount64 - _renderTicks > 200)
+                    {
+                        _reading = false;
+                        _playback.Clear();
+                    }
+                    if (!_onDemand || _reading) _playback.Write(y);
                     _ms = _ms == 0 ? ms : .92 * _ms + .08 * ms;
                     _correction = _filter.CorrectionDb;
                     _outPeak = Math.Max(peak, _outPeak);

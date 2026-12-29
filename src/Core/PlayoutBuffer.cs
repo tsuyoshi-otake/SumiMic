@@ -60,9 +60,13 @@ internal sealed class PlayoutBuffer(int block, Dsp dsp)
         }
     }
 
-    public void ReadStereo(Span<float> pairs)
+    public void ReadStereo(Span<float> pairs) => Read(pairs, true);
+    public void ReadMono(Span<float> mono) => Read(mono, false);
+
+    private void Read(Span<float> pairs, bool stereo)
     {
-        int frames = pairs.Length / 2;
+        int channels = stereo ? 2 : 1;
+        int frames = pairs.Length / channels;
         if (frames == 0) { pairs.Clear(); return; }
         int reserve = _initial + _extra;
         if (!_playing)
@@ -86,8 +90,9 @@ internal sealed class PlayoutBuffer(int block, Dsp dsp)
         _elapsed += n;
         _stable += n;
         _sinceWrite += n;
-        _queue.Stereo(pairs[..(2 * n)], dsp);
-        pairs[(2 * n)..].Clear();
+        if (stereo) _queue.Stereo(pairs[..(2 * n)], dsp);
+        else _queue.Read(pairs[..n]);
+        pairs[(channels * n)..].Clear();
         if (n < frames)
         {
             Underruns++;

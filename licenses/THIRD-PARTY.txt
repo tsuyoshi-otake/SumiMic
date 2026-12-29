@@ -1,16 +1,16 @@
-SumiMic 0.3.0 third-party components
+SumiMic 0.4.0 third-party components
 
 DPDFNet2 48 kHz HR, Ceva-IP (Apache License 2.0)
 https://github.com/ceva-ip/DPDFNet
 https://huggingface.co/Ceva-IP/DPDFNet/tree/dd6818d00f50c836fed43a6243ebe49116de5964/onnx
-The distribution includes the unmodified ONNX model dpdfnet2_48khz_hr.onnx.
+SumiMic converted dpdfnet2_48khz_hr.onnx to dpdfnet2_48khz_hr.ort with ONNX Runtime 1.32.0 (extended graph optimization).
 SumiMic implements the streaming interface, STFT and overlap-add in C# and x86-64 assembly.
 See Apache-2.0.txt.
 
 VoxLock v2, Copyright 2026 Arbaz Siddiqui (Apache License 2.0)
 https://github.com/arbazsiddiqui/voxlock
 https://huggingface.co/arbazsiddiqui/voxlock/tree/2413b292bc2c337bfc19a9802aaf3e011e68e9c4/onnx/v2
-The distribution includes unmodified enroll.onnx and chunk_int8.onnx.
+SumiMic converted enroll.onnx and chunk_int8.onnx to enroll.ort and chunk_int8.ort with ONNX Runtime 1.32.0 (extended graph optimization).
 SumiMic adapts the streaming inference and synthesis procedure to C# and x86-64 assembly.
 See Apache-2.0.txt and VoxLock-NOTICE.txt for the original notice.
 No demo recordings, training data or web demo are included.
@@ -32,5 +32,12 @@ https://github.com/mono/SkiaSharp
 NAudio.Core and NAudio.Wasapi 2.2.1 (MIT, Copyright 2023 Mark Heath)
 https://github.com/naudio/NAudio
 
-VB-CABLE is a separate virtual audio driver by VB-Audio Software.
-Neither the driver nor Discord is included. SumiMic is an independent project.
+USBip-win2 0.9.8.1, Copyright 2021-2026 Vadym Hrynchyshyn (BSD 2-Clause)
+https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1
+The unmodified x64 installer is bundled in driver/. See USBip-win2.txt.
+SHA-256 38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a
+The SumiMic USB device uses private test identifiers 1209:000F.
+https://pid.codes/1209/000F/ — replace these with assigned identifiers before redistribution.
+
+VB-CABLE is an optional virtual audio driver by VB-Audio Software.
+VB-CABLE, Discord and Microsoft Teams are not included. SumiMic is an independent project.

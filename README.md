@@ -1,24 +1,30 @@
-# SumiMic 0.3.0
+# SumiMic 0.4.0
 
-Windows x64 用のマイク音声処理アプリです。日本語の画面からマイクとモードを選択し、処理後の音声を VB-CABLE 経由で Discord などに渡せます。学習済みモデルは CPU でローカル実行します。
+マイクの環境音や周囲の話し声を端末内で抑え、Microsoft Teams と Discord に渡す Windows x64 用の試作アプリです。NVIDIA 製 GPU や RTX Voice は不要です。
 
-![模擬マイクと仮想ケーブルを選択した画面](docs/SumiMic.png)
+**SumiMic 仮想マイクは個人テスト用です。** VB-CABLE なしで使えるよう、Windows の USB Audio と、同梱の [USBip-win2](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) を組み合わせました。初回のドライバー導入には管理者権限が必要です。Windows 実機での認識と実際の会議・通話は未確認です。[検証の範囲](VERIFICATION.md) を確認してください。
 
-## 使い方
+![模擬マイクと SumiMic 仮想マイクを選択した画面](docs/SumiMic.png)
 
-1. 配布版の SumiMic-0.3.0-Windows-x64.zip をすべて展開し、SumiMic.exe を起動します。.NET と学習済みモデルは同梱しています。
-2. 物理マイクとモードを選び、「4秒録音して試聴」で確認します。Windows の既定の再生先をヘッドホンにしてください。試聴だけなら仮想ケーブルは不要です。
-3. [VB-Audio 公式サイト](https://vb-audio.com/Cable/) から Windows 用 VB-CABLE を取得します。展開後に VBCABLE_Setup_x64.exe を管理者として実行し、Install Driver を選んで再起動します。すでに導入済みの場合はこの手順を省略できます。
-4. 下表のとおりに接続して「送信を開始」を押します。Discord のマイクテストで音量を確認します。Discord のノイズ抑制と、設定にあれば自動ゲイン調整をオフにすると、二重処理を避けられます。
+## Teams と Discord で使う手順
 
-| 設定箇所 | 選ぶデバイス |
-| --- | --- |
-| SumiMic のマイク | 使用する物理マイク |
-| SumiMic の出力先 | CABLE Input |
-| Discord の「音声・ビデオ」→ 入力デバイス | CABLE Output |
-| Windows の既定の出力、Discord の出力 | ヘッドホンなど |
+1. SumiMic-0.4.0-Windows-x64.zip をすべて展開し、SumiMic.exe を起動します。アプリは未署名です。入手元とハッシュを確認してください。
+2. 物理マイクを選び、Windows の既定の再生先をヘッドホンにします。「4秒録音して試聴」はドライバー導入前に使えます。
+3. 出力先を「SumiMic 仮想マイク」にして「仮想マイクの準備」→「USBip のセットアップを開く」を押します。Windows の復元ポイントを事前に作成し、管理対象 PC では組織の許可を確認してください。公式インストーラーでクライアントドライバーとコマンドラインツールを標準の場所に導入し、求められたら再起動します。
+4. SumiMic の「送信を開始」を押します。Windows の「設定」→「システム」→「サウンド」→「入力」に SumiMic が現れたら、通話アプリでも明示的に選択します。
 
-送信中は SumiMic を起動したままにしてください。停止後、直接マイクを使う場合は Discord 側の入力も切り替えます。詳細は [START.txt](START.txt) にあります。配布版は未署名です。DLL の読み込みに失敗した場合は展開漏れと [Visual C++ x64 ランタイム](https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist) を確認してください。
+| アプリ | 設定場所 | マイク |
+| --- | --- | --- |
+| Microsoft Teams | 設定 → デバイス → マイク。会議中はマイク横のメニュー | SumiMic |
+| Discord | ユーザー設定 → 音声・ビデオ → 入力デバイス | SumiMic |
+
+スピーカーはヘッドホンのままにします。会議参加前に入力メーターやテスト通話で音声を確認してください。声が途切れる場合は、通話アプリ側のノイズ抑制や自動感度調整を変更できる範囲でオフにして比較します。
+
+「送信を停止」すると物理マイクと推論処理を解放し、仮想マイクは無音で残ります。終了や切断で仮想マイクが消えると、通話アプリが別のマイクを選ぶ場合があります。**終了前に通話をミュートし、再接続後は入力先を確認してください。**
+
+VB-CABLE を導入済みなら、USBip を導入せずに出力先を CABLE Input、通話アプリのマイクを CABLE Output にできます。トラブル時の手順と削除方法は [START.txt](START.txt) にあります。
+
+仮想 USB デバイスの VID/PID は [pid.codes の私的試験用 ID 1209:000F](https://pid.codes/1209/000F/) です。識別子の重複に注意し、この設定のまま配布や販売をしないでください。外部への提供には専用 ID の取得と置き換えが必要です。
 
 ## どちらのモードを使うか
 
@@ -27,7 +33,7 @@ Windows x64 用のマイク音声処理アプリです。日本語の画面か�
 | 環境音を抑える | タイピングや空調など | [DPDFNet2 48 kHz HR](https://huggingface.co/Ceva-IP/DPDFNet) が10 ms単位で処理。強さ0%では原音に音量設定だけを適用します。 |
 | 自分の声を残す | 他の人の話し声 | [VoxLock v2](https://huggingface.co/arbazsiddiqui/voxlock) が登録した声を抽出。内部16 kHz。標準は80 ms、低遅延は40 ms、省CPUは160 msです。 |
 
-VoxLock では静かな場所で4秒間、自分の声を登録します。その中の連続した3秒を使用します。登録音声はアプリのメモリ内に保持し、「削除」と終了時に消去します。試聴の録音もファイルへ保存しません。送信中はケーブルを入力にしている別のアプリにも処理後の音が届きます。周囲の会話が残ったり、本人の声が途切れたりする場合があります。機密性が必要な場面ではマイクをミュートしてください。
+VoxLock では静かな場所で4秒間、自分の声を登録します。その中の連続した3秒を使用します。登録音声はアプリのメモリ内に保持し、「削除」と終了時に消去します。試聴の録音もファイルへ保存しません。送信中は仮想マイクを入力にしている別のアプリにも処理後の音が届きます。周囲の会話が残ったり、本人の声が途切れたりする場合があります。機密性が必要な場面ではマイクをミュートしてください。
 
 ## 遅延と音切れを調整する
 
@@ -38,7 +44,7 @@ VoxLock の「処理単位」は、最初は「標準　80 ms」で試してく�
 | 送信中の表示 | 読み方 |
 | --- | --- |
 | 処理 48.5 / 80 ms | 左は推論と音量調整を含む処理時間の移動平均、右は処理する音声の長さです。左が右に近いと音切れが起きやすくなります。 |
-| 再生待ち 65 ms | 処理後、仮想ケーブルへの書き出しを待っている音声の長さです。音声デバイスと Discord 側の遅延は含みません。 |
+| 再生待ち 65 ms | 処理後、仮想マイクへの転送を待っている音声の長さです。音声デバイスと通話アプリ側の遅延は含みません。 |
 | 音切れ 0 回 | 送信開始後、処理済み音声の不足で無音を挿入し始めた回数と、再生待ちの上限を超えて音声を破棄した回数の合計です。 |
 
 音声デバイスの進み方にずれが続くと、処理後の音声から波形が似た部分を探し、3 ms のクロスフェードで約3〜12 msずつ長さを調整します。補正中は音のつながりが変わる場合があります。この補正は音切れの回数に含みません。処理が遅れたときは、一時的に最大40 msの余裕を追加し、安定後に段階的に戻します。入力の滞留が上限を超えた場合は送信を停止します。
@@ -60,9 +66,11 @@ VoxLock の「処理単位」は、最初は「標準　80 ms」で試してく�
 - [native/sumidsp.S](native/sumidsp.S) に共通処理と SSE2 版、[native/wide.inc](native/wide.inc) に AVX2 と AVX-512F 版を実装しました。960点の FFT、逆変換、両モデルのオーバーラップ加算、96タップ FIR による48↔16 kHz変換、ミックス、クリップ、ピーク検出を処理します。不規則な入力の並べ替えは共通です。
 - [native/levels.inc](native/levels.inc) で二乗和の計算とゲインの線形補間を3方式に対応させました。[OutputLevel.cs](src/Core/OutputLevel.cs) がフレームごとに補正量を決定します。[native/playout.inc](native/playout.inc) でステレオ出力と補正位置の探索を処理します。DLL には Windows x64 呼び出し規約の32関数があり、[DspMode.cs](src/Core/DspMode.cs) と [NativeDsp.cs](src/Core/NativeDsp.cs) が実行環境に対応した関数だけを選びます。
 - [src/Core](src/Core) に C# の推論制御、ストリーム状態、係数テーブル、音量調整、有限長の音声キューがあります。モデル計算には ONNX Runtime 1.32.0 の CPU 実行プロバイダーを使います。推論用メモリは最初に割り当て、入出力を OrtIoBinding で固定します。初回と通常時、再帰状態を入れ替える方向ごとに用意した設定を再利用します。2モデルは切り替え式です。
-- [src/Windows](src/Windows) は Avalonia と NAudio WASAPI の共有モードを使います。48 kHz のモノラル入力を処理し、左右に同じ音を出力します。送信先は VB-CABLE に限定し、試聴の際は録音デバイスを閉じた後に既定の再生先に出力します。
+- [src/Windows](src/Windows) は Avalonia と NAudio WASAPI の共有モードを使います。48 kHz のモノラル入力を処理します。試聴は録音デバイスを閉じた後に既定の再生先に出力します。試聴中は録音バッファーを再利用し、ステレオ化は再生時に必要な分だけ行います。
+- [LocalMic.cs](src/Core/LocalMic.cs) と [UsbMicrophone.cs](src/Core/UsbMicrophone.cs) は USB/IP と USB Audio Class 1.0 の録音専用デバイスを実装しています。USBip の接続は 127.0.0.1 上の一時ポート限定です。起動ごとのバス ID と単一接続を使用し、物理 USB 機器の転送や外部ネットワークへの公開はしません。USB には 48 kHz モノラル PCM16 を渡します。従来の VB-CABLE 出力では左右に同じ音を渡します。
+- メモリ節約のため、ビルド時に ONNX モデルを ORT 形式に変換し、実行時にマッピングします。DPDFNet2 では重みの追加コピーを抑えます。VoxLock は声の登録処理の終了後に通話用モデルを開きます。推論用の状態テンソルは停止時に明示的に解放します。
 - 推論は専用スレッドで走ります。[PlayoutBuffer.cs](src/Core/PlayoutBuffer.cs) が再生待ちの量を監視し、入出力のずれを補正します。音声の供給が途切れた部分は無音で埋めます。入力キューのあふれ、モデルの例外、デバイス切断などでは送信を停止します。話者抽出時に未処理のマイク音へ切り替える経路はありません。
-- 依存ライブラリとモデルの出典は [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) を参照してください。仮想デバイス用のドライバーは別途必要です。
+- 依存ライブラリとモデルの出典は [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) を参照してください。USBip は同梱のインストーラーで明示的に導入するまで実行されません。
 
 ## ソースから Windows x64 版をビルドする
 
@@ -74,7 +82,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\build.py
 ```
 
-ビルドスクリプトは Hugging Face の固定リビジョンから3ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。次に LLVM でアセンブルして DLL をリンクし、自己完結型の Windows アプリとモデルを dist/SumiMic-0.3.0-Windows-x64.zip にまとめます。配布版の利用には Python、Zig、.NET SDK は不要です。
+ビルドスクリプトは Hugging Face の固定リビジョンから3ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した3モデルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.4.0-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
 
 ### テスト
 
@@ -83,6 +91,7 @@ python -m venv .venv
 ```powershell
 dotnet run --project tests -c Release -- models --all
 dotnet run --project tests -c Release -- --bench models
+dotnet run --project tests -c Release -- --memory models voice
 dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts=
 ```
 
@@ -95,5 +104,7 @@ bash scripts/test-win64.sh models --all
 dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts=
 python scripts/build.py
 ```
+
+配布版と同じ条件で試す場合は、テストの models を展開後の SumiMic/models のパスに置き換えます。ソース直下の models は開発用 ONNX です。--memory は noise、voice、eco のいずれかを指定し、開始と停止を3回繰り返してメモリを記録します。checks-ui でも同じ引数が使えます。
 
 --bench は定常状態の処理時間と推論スレッドの .NET メモリ割り当てを測ります。合成信号が既定です。テストの --all を指定すると、利用可能な全方式で両モデルの出力も比較します。test-win64.sh は Windows 用 DLL とテスト対象の機械語セクションをバイト比較し、Microsoft x64 呼び出し規約で DSP と推論のテストを行います。checks-ui は模擬デバイスを使った画面操作と、build/screen.png、build/voice.png の描画を行います。テスト方法と動作確認の範囲は [VERIFICATION.md](VERIFICATION.md) にまとめています。

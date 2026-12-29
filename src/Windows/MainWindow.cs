@@ -60,11 +60,12 @@ public sealed partial class MainWindow : Window
         Start.Click += async (_, _) =>
         {
             if (_current != null) { Cancel(); return; }
-            if (Cable.SelectedItem == null) { await Help(); return; }
+            if (Cable.SelectedItem is not Device { NeedsSetup: false }) { await Help(); return; }
             if (_voice && _sample == null) { await Run(Job.Enroll); return; }
             await Run(Job.Stream);
         };
         Setup.Click += async (_, _) => await Help();
+        Closed += (_, _) => (_audio as IDisposable)?.Dispose();
         Closing += (_, e) =>
         {
             if (_current != null) { _closing = true; e.Cancel = true; Cancel(); }
@@ -108,11 +109,12 @@ public sealed partial class MainWindow : Window
     private void ReadyControls()
     {
         bool mic = Input.SelectedItem is Device;
-        bool cable = Cable.SelectedItem is Device;
+        var route = Cable.SelectedItem as Device;
+        bool setup = route == null || route.NeedsSetup;
         bool ready = !_loading && _current == null;
         bool canSend = mic && (!_voice || _sample != null);
         Input.IsEnabled = ready && mic;
-        Cable.IsEnabled = ready && cable;
+        Cable.IsEnabled = ready && route != null;
         Setup.IsEnabled = Refresh.IsEnabled = NoiseMode.IsEnabled = VoiceMode.IsEnabled = ready;
         SimdPicker.IsEnabled = Block.IsEnabled = ready;
         NoiseOptions.IsEnabled = AutoLevel.IsEnabled = Gain.IsEnabled = ready || (_current != null && _job == Job.Stream);
@@ -122,14 +124,15 @@ public sealed partial class MainWindow : Window
         VoiceText.Text = _sample == null ? "静かな場所で自分の声だけを録音します。" : "登録済み　アプリを終了すると消去します。";
         Enroll.Content = _sample == null ? "声を4秒登録" : "再登録";
         Preview.IsEnabled = ready && canSend;
-        Start.IsEnabled = !_loading && (_current != null || !cable || mic);
+        Start.IsEnabled = !_loading && (_current != null || setup || mic);
         Start.Classes.Set("stopping", _current != null);
         Start.Content = _current != null ? _job == Job.Stream ? "送信を停止" : "キャンセル"
-            : !cable ? "VB-CABLE の接続手順" : _voice && _sample == null ? "声を登録する" : "送信を開始";
-        var output = (Cable.SelectedItem as Device)?.Name.Split('(')[0].Trim();
-        string discord = output?.Replace(" Input", " Output", StringComparison.OrdinalIgnoreCase) ?? "";
-        if (!discord.Contains("Output", StringComparison.OrdinalIgnoreCase)) discord = "CABLE Output";
-        DiscordHint.Text = cable ? $"Discord の入力デバイス　→　{discord}" : "VB-CABLE のインストール後に再検出してください。";
+            : setup ? "仮想マイクの準備" : _voice && _sample == null ? "声を登録する" : "送信を開始";
+        string dest = route?.Id == UsbAudio.Id ? "SumiMic" : (route?.Name.Split('(')[0].Trim() ?? "")
+            .Replace(" Input", " Output", StringComparison.OrdinalIgnoreCase);
+        if (route?.Id != UsbAudio.Id && !dest.Contains("Output", StringComparison.OrdinalIgnoreCase)) dest = "CABLE Output";
+        DiscordHint.Text = setup ? "初回のみ USBip ドライバーが必要です。"
+            : $"Discord / Teams のマイク　→　{dest}";
     }
 
     private void Idle(string? detail = null, bool error = false)
@@ -137,7 +140,7 @@ public sealed partial class MainWindow : Window
         ReadyControls();
         string? text = Input.SelectedItem == null ? "マイクを接続して「デバイスを再検出」を押してください。"
             : _voice && _sample == null ? "VoxLock を使うには、先に声を登録してください。"
-            : Cable.SelectedItem == null ? "仮想ケーブルが未接続です。送信前の試聴はできます。"
+            : Cable.SelectedItem is not Device { NeedsSetup: false } ? "「仮想マイクの準備」から設定してください。試聴はそのまま使えます。"
             : _voice ? "VoxLock は他の話者の声を完全には除去できない場合があります。"
             : "「4秒録音して試聴」で、送信せずに自分の声を確認できます。";
         ShowStatus(new(error ? "停止しました" : "待機中", detail ?? text), error);
@@ -176,11 +179,11 @@ public sealed partial class MainWindow : Window
         {
             var devices = await Task.Run(_audio.List);
             Input.ItemsSource = devices.Inputs;
-            Cable.ItemsSource = devices.Cables;
+            Cable.ItemsSource = devices.Outputs;
             Input.SelectedItem = devices.Inputs.FirstOrDefault(d => d.Id == old)
                 ?? devices.Inputs.FirstOrDefault(d => d.Id == devices.Preferred)
                 ?? devices.Inputs.FirstOrDefault();
-            Cable.SelectedItem = devices.Cables.FirstOrDefault(d => d.Id == outId) ?? devices.Cables.FirstOrDefault();
+            Cable.SelectedItem = devices.Outputs.FirstOrDefault(d => d.Id == outId) ?? devices.Outputs.FirstOrDefault();
         }
         catch (Exception ex)
         {
@@ -206,7 +209,7 @@ public sealed partial class MainWindow : Window
         _job = job;
         ReadyControls();
         ShowStatus(new("準備中", "マイクを準備しています。"));
-        var request = new Request(job, mic.Id, (Cable.SelectedItem as Device)?.Id, _voice, _sample,
+        var request = new Request(job, mic.Id, job == Job.Stream ? (Cable.SelectedItem as Device)?.Id : null, _voice, _sample,
             Block.SelectedIndex switch { 1 => 40, 2 => 160, _ => 80 }, _strength, _gain, _autoLevel,
             () => (Volatile.Read(ref _strength), Volatile.Read(ref _gain), Volatile.Read(ref _autoLevel)),
             (SimdPicker.SelectedItem as DspChoice)?.Mode ?? DspMode.Auto);
@@ -274,7 +277,7 @@ public sealed partial class MainWindow : Window
     {
         var guide = new Window
         {
-            Title = "SumiMic  /  接続手順", Width = 512, Height = 500, MinWidth = 410, MinHeight = 320,
+            Title = "SumiMic  /  接続手順", Width = 552, Height = 658, MinWidth = 410, MinHeight = 320,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         var stack = new StackPanel { Margin = new Thickness(24), Spacing = 15 };
@@ -294,12 +297,39 @@ public sealed partial class MainWindow : Window
             };
             stack.Children.Add(button);
         }
-        Line("Discord で使うには", true);
-        Line("1.  VB-CABLE を公式サイトから入手し、ZIP を展開します。VBCABLE_Setup_x64.exe を管理者として実行し、Install Driver を選んで再起動します。");
-        Link("VB-Audio 公式サイトを開く ↗", "https://vb-audio.com/Cable/");
-        Line("2.  Windows の既定の出力はヘッドホンのままにします。SumiMic の入力にマイク、出力先に CABLE Input を選び、送信を開始します。");
-        Line("3.  Discord のユーザー設定 → 音声・ビデオで入力デバイスを CABLE Output に設定し、マイクテストを行います。出力はヘッドホンのままにします。");
-        Line("二重処理を避けるため、まず Discord のノイズ抑制と、設定にあれば自動ゲイン調整をオフにして試してください。");
+        Line("SumiMic 仮想マイク（試験版）", true);
+        Line("Windows 10（1903 以降）と 11 の x64 用です。VB-CABLE は不要です。初回のみ、付属の USBip 仮想 USB ドライバーを標準の場所にインストールしてください。");
+        if (!UsbAudio.Installed)
+        {
+            Line("管理者の承認が必要です。事前に Windows の復元ポイントを作成し、会社の PC では管理者の許可を確認してください。");
+            var install = new Button { Content = "USBip のセットアップを開く", Padding = new Thickness(16, 9) };
+            var result = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            install.Click += async (_, _) =>
+            {
+                install.IsEnabled = false;
+                try
+                {
+                    await UsbAudio.LaunchInstaller();
+                    result.Text = "完了後、この画面を閉じてください。必要なら PC を再起動します。";
+                }
+                catch (Exception ex)
+                {
+                    result.Text = ex is System.ComponentModel.Win32Exception { NativeErrorCode: 1223 }
+                        ? "セットアップをキャンセルしました。" : Explain(ex);
+                    install.IsEnabled = true;
+                }
+            };
+            stack.Children.Add(install);
+            stack.Children.Add(result);
+            Link("USBip 公式リリースと注意事項 ↗", UsbAudio.Release);
+        }
+        Line("出力先で SumiMic を選び、先に「送信を開始」を押します。Windows にマイクが現れたら、下の設定で SumiMic を選びます。スピーカーはヘッドホンのままにします。");
+        Line("Discord と Teams の設定", true);
+        Line("Discord　ユーザー設定 → 音声・ビデオ → 入力デバイス");
+        Line("Teams　設定 → デバイス → マイク。会議中はマイク横のメニューでも選べます。");
+        Line("送信停止後の仮想マイクは無音です。アプリを閉じると仮想マイクが消え、通話アプリが他のマイクに切り替わる場合があります。終了前に通話をミュートしてください。");
+        Line("既存の VB-CABLE を使う場合", true);
+        Line("出力先を CABLE Input に、Discord / Teams のマイクを CABLE Output にします。USBip の導入は不要です。");
         Line("DLL エラーが出る場合");
         Link("Microsoft Visual C++ 再頒布可能パッケージの案内 ↗", "https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist");
         await guide.ShowDialog(this);

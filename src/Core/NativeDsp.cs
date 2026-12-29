@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 [assembly: InternalsVisibleTo("SumiMic.Check")]
+[assembly: InternalsVisibleTo("SumiMic.ViewCheck")]
 [assembly: InternalsVisibleTo("SumiMic")]
 namespace SumiMic.Core;
 

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace SumiMic.Core;
 
@@ -13,12 +14,20 @@ public interface IFilter : IDisposable
 
 internal sealed class Network : IDisposable
 {
-    private readonly InferenceSession _session;
+    // Delay construction until Metadata or Prepare. VoxLock's one-shot
+    // enrollment session is then gone before the streaming weights load.
+    private readonly Lazy<InferenceSession> _session;
     private readonly RunOptions _run;
     private readonly List<OrtValue> _memory = [];
     private readonly List<OrtIoBinding> _bindings = [];
-    public IReadOnlyDictionary<string, string> Metadata => _session.ModelMetadata.CustomMetadataMap;
-    public Network(string path, int threads)
+    public IReadOnlyDictionary<string, string> Metadata => _session.Value.ModelMetadata.CustomMetadataMap;
+    public Network(string path, int threads, bool prepack = true)
+    {
+        _session = new(() => Load(path, threads, prepack));
+        _run = new RunOptions();
+    }
+
+    private static InferenceSession Load(string path, int threads, bool prepack)
     {
         using var opt = new SessionOptions
         {
@@ -27,8 +36,15 @@ internal sealed class Network : IDisposable
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
         };
         opt.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
-        _session = new InferenceSession(path, opt);
-        _run = new RunOptions();
+        string packed = Path.ChangeExtension(path, ".ort");
+        if (File.Exists(packed))
+        {
+            if (!prepack) opt.AddSessionConfigEntry("session.disable_prepacking", "1");
+            opt.AddSessionConfigEntry("session.use_memory_mapped_ort_model", "1");
+            opt.AddSessionConfigEntry("session.use_ort_model_bytes_for_initializers", "1");
+            return new InferenceSession(packed, opt);
+        }
+        return new InferenceSession(path, opt);
     }
 
     public OrtValue Bind(float[] data, params long[] dims)
@@ -38,22 +54,29 @@ internal sealed class Network : IDisposable
         return tensor;
     }
 
-    public OrtValue Zeros(params long[] dims) =>
-        Bind(new float[checked((int)dims.Aggregate(1L, (m, n) => m * n))], dims);
+    public OrtValue Zeros(params long[] dims)
+    {
+        // In particular, release the ~10 MiB speaker tensors synchronously
+        // with the session, without waiting for a large object heap sweep.
+        var tensor = OrtValue.CreateAllocatedTensorValue(OrtAllocator.DefaultInstance, TensorElementType.Float, dims);
+        _memory.Add(tensor);
+        tensor.GetTensorMutableDataAsSpan<float>().Clear();
+        return tensor;
+    }
 
     // ORT's collection-based Run marshals the names and handles on every call.
     // All buffers are CPU tensors. Bind each state direction once so the hot
     // path only dispatches a native run and observes the same backing arrays.
     public OrtIoBinding Prepare(string[] inputs, OrtValue[] values, string[] outputs, OrtValue[] results)
     {
-        var binding = _session.CreateIoBinding();
+        var binding = _session.Value.CreateIoBinding();
         _bindings.Add(binding);
         for (int i = 0; i < inputs.Length; i++) binding.BindInput(inputs[i], values[i]);
         for (int i = 0; i < outputs.Length; i++) binding.BindOutput(outputs[i], results[i]);
         return binding;
     }
 
-    public void Run(OrtIoBinding binding) => _session.RunWithBinding(_run, binding);
+    public void Run(OrtIoBinding binding) => _session.Value.RunWithBinding(_run, binding);
 
     public void Dispose()
     {
@@ -61,7 +84,7 @@ internal sealed class Network : IDisposable
         _bindings.Clear();
         foreach (var m in _memory) m.Dispose();
         _memory.Clear();
-        _session.Dispose();
+        if (_session.IsValueCreated) _session.Value.Dispose();
         _run.Dispose();
     }
 }
@@ -85,18 +108,20 @@ public sealed class DpdfNet : IFilter
         var dsp = Dsp.Get(mode);
         _level = new OutputLevel(dsp);
         _stft = new Stft(dsp);
-        _net = new(Path.Combine(folder, "dpdfnet2_48khz_hr.onnx"), 1);
+        // Use the mapped FP32 weights directly. Keep prepacking enabled for
+        // VoxLock, where the int8 kernels benefit from the extra copy.
+        _net = new(Path.Combine(folder, "dpdfnet2_48khz_hr.onnx"), 1, prepack: false);
         try
         {
             var meta = _net.Metadata;
-            var state = new float[int.Parse(meta["state_size"], CultureInfo.InvariantCulture)];
+            var a = _net.Zeros(int.Parse(meta["state_size"], CultureInfo.InvariantCulture));
+            var state = a.GetTensorMutableDataAsSpan<float>();
             int i = 0;
             foreach (string key in new[] { "erb_norm_init", "spec_norm_init" })
                 foreach (string text in meta[key].Split(','))
                     state[i++] = float.Parse(text, CultureInfo.InvariantCulture);
             var spec = _net.Bind(_spec, 1, 1, 481, 2);
             var enhanced = _net.Bind(_enhanced, 1, 1, 481, 2);
-            var a = _net.Bind(state, state.Length);
             var b = _net.Zeros(state.Length);
             _current = _net.Prepare(Inputs, [spec, a], Outputs, [enhanced, b]);
             _next = _net.Prepare(Inputs, [spec, b], Outputs, [enhanced, a]);

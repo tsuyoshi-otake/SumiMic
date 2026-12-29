@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using SumiMic;
 using SumiMic.Core;
+using System.Runtime.InteropServices;
 
 AppBuilder.Configure<App>().UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
@@ -52,7 +53,31 @@ var start = B("Start");
 var preview = B("Preview");
 w.Show();
 Until(() => preview.IsEnabled);
-Assert(!Find<ComboBox>("Cable").IsEnabled && start.Content?.ToString()?.Contains("VB-CABLE") == true, "missing cable");
+if (args is ["--memory", var folder, var mode])
+{
+    Shot("memory-ui");
+    MemoryChecks.Run(folder, mode);
+    GC.KeepAlive(w);
+    w.Close();
+    return;
+}
+Assert(UsbAudio.IsMic("マイク (SumiMic)") && !UsbAudio.IsMic("USB Mic"), "exclude SumiMic capture");
+Assert(UsbAudio.IsInstance(@"USB\VID_1209&PID_000F\SUMIMIC0001") &&
+    !UsbAudio.IsInstance(@"USB\VID_1209&PID_000F\anotherdevice"), "generic endpoint identification");
+var source = new WindowsAudio.PreviewSource([.25f, -.5f, .75f], Dsp.Get());
+var block = new byte[32];
+Assert(source.Read(block, 4, 16) == 16 && source.Read(block, 20, 12) == 8 && source.Read(block, 0, 8) == 0,
+    "bounded preview read");
+Assert(MemoryMarshal.Cast<byte, float>(block.AsSpan()).SequenceEqual(
+    (ReadOnlySpan<float>)[0,.25f,.25f,-.5f,-.5f,.75f,.75f,0]), "preview audio");
+using (var link = new LocalMic())
+{
+    var cmd = UsbAudio.Command(link);
+    Assert(!cmd.UseShellExecute && cmd.ArgumentList.SequenceEqual(new[] {"--tcp-port",link.Port.ToString(),
+        "attach","-r","127.0.0.1","-b",link.BusId,"--once","--terse"}), "local USBip attach");
+}
+Assert(start.Content?.ToString() == "仮想マイクの準備" && Find<TextBlock>("DiscordHint").Text!.Contains("USBip"), "driver setup");
+Shot("setup");
 var picker = Find<ComboBox>("SimdPicker");
 var agc = Find<CheckBox>("AutoLevel");
 Assert(agc.IsChecked == true, "AGC defaults on");
@@ -73,10 +98,12 @@ Click("Preview");
 Until(() => preview.IsEnabled);
 Assert(Find<TextBlock>("Message").Text!.Contains("CPU"), "slow preview advice");
 Assert(io.Last is {Job: Job.Test, AutoLevel: true, OutputId: null, InputId: "mic", Isolate: false}, "offline preview");
-io.Cable = true;
+io.Installed = true;
 Click("Refresh");
 Until(() => preview.IsEnabled);
-Assert(Find<ComboBox>("Cable").SelectedIndex == 0, "auto select cable");
+var routes = Find<ComboBox>("Cable");
+Assert(routes.SelectedIndex == 0 && routes.SelectedItem is Device {Id: UsbAudio.Id, NeedsSetup:false}, "virtual mic");
+Assert(Find<TextBlock>("DiscordHint").Text!.Contains("Teams") && Find<TextBlock>("DiscordHint").Text!.Contains("SumiMic"), "Teams instructions");
 Shot("screen");
 picker.SelectedIndex = 1;
 var expectedChoice = DspSupport.Best;
@@ -87,7 +114,7 @@ Until(() => preview.IsEnabled);
 Assert(io.Last!.Job == Job.Enroll && io.Last.Processing == expectedChoice, "enroll");
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
-Assert(io.Last is {Job: Job.Stream, Isolate: true, BlockMs: 80, Voice.Length:48000, OutputId:"vb"}, "voice stream");
+Assert(io.Last is {Job: Job.Stream, Isolate: true, BlockMs: 80, Voice.Length:48000, OutputId:UsbAudio.Id}, "voice stream");
 Assert(!picker.IsEnabled && io.Last.Processing == expectedChoice, "DSP locked during stream");
 Assert(!preview.IsEnabled && !B("VoiceMode").IsEnabled && Find<Slider>("Gain").IsEnabled, "lock controls");
 Assert(Find<TextBlock>("Timing").Text!.Contains("/ 80 ms　再生待ち 65 ms"), "block budget and playback queue");
@@ -114,19 +141,25 @@ Click("Forget");
 Assert(!preview.IsEnabled && oldVoice.All(x=>x==0), "forget sample");
 picker.SelectedIndex = 0;
 Click("NoiseMode");
+io.Cable = true;
+Click("Refresh");
+Until(() => preview.IsEnabled);
+routes.SelectedIndex = 1;
+Assert(Find<TextBlock>("DiscordHint").Text!.Contains("CABLE Output"), "optional VB route");
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
-Assert(io.Last is {Isolate:false, Voice:null, Processing:DspMode.Auto}, "noise stream");
+Assert(io.Last is {Isolate:false, Voice:null, Processing:DspMode.Auto, OutputId:"vb"}, "noise stream");
 w.Close();
 Until(() => !w.IsVisible);
 Console.WriteLine("UI DSP selection, automatic levels, routing, offline preview, enrollment, levels, cancel, close OK");
 
 sealed class FakeAudio : IAudio
 {
-    public bool Cable;
+    public bool Cable, Installed;
     public Request? Last;
     public Endpoints List() => new([new("webcam", "Webcam"), new("mic","マイク (USB Audio Device)")],
-        Cable ? [new("vb","CABLE Input (VB-Audio Virtual Cable)")] : [], "mic");
+        [new Device(UsbAudio.Id, Installed ? "SumiMic 仮想マイク（試験版）" : "SumiMic 仮想マイク（初回セットアップ）", !Installed),
+            ..(Cable ? new Device[] {new("vb","CABLE Input (VB-Audio Virtual Cable)")} : [])], "mic");
     public float[]? Run(Request r, Action<Update> report, CancellationToken stop)
     {
         Last = r;
@@ -134,7 +167,7 @@ sealed class FakeAudio : IAudio
         if (r.Job == Job.Test) report(new("試聴中", "", TimeMs: 12));
         if (r.Job == Job.Stream)
         {
-            report(new("送信中", "Discord の入力デバイスに CABLE Output を選んでください。", .29f,.13f, 48.5,0,true,3.2f,65,r.Isolate ? r.BlockMs : 10));
+            report(new("送信中", "Discord / Teams のマイクに SumiMic を選んでください。", .29f,.13f, 48.5,0,true,3.2f,65,r.Isolate ? r.BlockMs : 10));
             stop.WaitHandle.WaitOne();
         }
         return null;

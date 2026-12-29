@@ -4,6 +4,8 @@
     <AssemblyName>SumiMic.ViewCheck</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../tests/MemoryChecks.cs" Link="MemoryChecks.cs" />
+    <None Include="../build/libsumidsp.so" Condition="Exists('../build/libsumidsp.so')" Link="libsumidsp.so" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../src/Windows/SumiMic.csproj" />
     <PackageReference Include="Avalonia.Headless" Version="11.3.24" />
   </ItemGroup>
