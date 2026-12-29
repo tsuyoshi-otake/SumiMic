@@ -48,6 +48,58 @@ internal static class VoiceQualityChecks
             Console.WriteLine($"{mode} FIR round trip: 7 kHz {high:F2} dB, delay {lag} samples");
         }
         Residual();
+        Overlap();
+    }
+
+    private static void Overlap()
+    {
+        const int rate = 48000, length = 160 * 48 * 10;
+        const int delay = VoxStream.Tail * 3 + Converter3.RoundTripDelay;
+        static float Tone(int hz, int sample) => .04f * (float)Math.Sin(2 * Math.PI * hz * sample / rate);
+        // Swap high and low reference pitches. The heuristic must work in
+        // both directions, and must not reject a pitch change by itself.
+        foreach (var (target, other) in new[] { (160, 320), (320, 160) })
+        {
+            float[] profile = Enumerable.Range(0, 48000).Select(i => Tone(target, 3*i)).ToArray();
+            float[] mic = new float[length], estimate = new float[length], solo = new float[length];
+            for (int i = 0; i < length; i++)
+            {
+                solo[i] = Tone(other, i);
+                mic[i] = solo[i] + Tone(target, i);
+                if (i >= delay) estimate[i] = Tone(i < rate ? other : target, i - delay) * 1.05f;
+            }
+            float[] Run(float[] sample, float[] source, float[] isolated, int ms)
+            {
+                int block = ms * 48;
+                var stage = new VoiceOverlap(sample, block);
+                float[] y = isolated.ToArray();
+                long allocated = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < y.Length; i += block)
+                {
+                    stage.Capture(source.AsSpan(i, block));
+                    stage.Apply(y.AsSpan(i, block));
+                }
+                Require(allocated == GC.GetAllocatedBytesForCurrentThread(), "overlap allocations");
+                stage.Clear();
+                return y;
+            }
+            var focused = Run(profile, mic, estimate, 40);
+            foreach (int ms in new[] { 80, 160 })
+                SimdChecks.Equal(focused, Run(profile, mic, estimate, ms), "overlap block invariance");
+            for (int i = 0; i < length; i++)
+            {
+                Require(Math.Abs(focused[i]) <= Math.Abs(estimate[i]), "overlap amplification");
+                if (i >= rate / 2 && i < rate)
+                    Require(Math.Abs(focused[i]) <= .6f * Math.Abs(estimate[i]), "sustained mismatch");
+                if (i >= rate * 3 / 2) Require(focused[i] == estimate[i], "returning target");
+            }
+            var zero = new float[length];
+            Require(Run(profile, mic, zero, 80).SequenceEqual(zero), "dry input leaked");
+            Require(Run(new float[48000], mic, estimate, 80).SequenceEqual(estimate), "unreliable profile");
+            var alone = Run(profile, solo, estimate, 80);
+            Require(alone.AsSpan(0, rate).SequenceEqual(estimate.AsSpan(0, rate)), "pitch alone");
+        }
+        Console.WriteLine("Overlap focus: swapped voices, recovery, no dry path, allocation and block invariance OK");
     }
 
     private static void Residual()

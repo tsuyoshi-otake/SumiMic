@@ -15,7 +15,7 @@ internal enum Job { Connect, Enroll, Test, Stream }
 internal record Request(Job Job, string InputId, string? OutputId, bool Isolate,
     float[]? Voice, int BlockMs, float Strength, float Gain, bool AutoLevel,
     Func<(float strength, float gain, bool autoLevel)> Levels,
-    DspMode Processing = DspMode.Auto, bool ReduceNoise = false);
+    DspMode Processing = DspMode.Auto, bool ReduceNoise = false, bool OverlapFocus = false);
 internal record Update(string Status, string Text, float Input = 0, float Output = 0,
     double TimeMs = 0, int Gaps = 0, bool Sending = false, float CorrectionDb = 0,
     int QueuedMs = 0, int BudgetMs = 0);
@@ -110,8 +110,8 @@ internal sealed class WindowsAudio : IAudio, IDisposable
         if (!request.Isolate) throw new InvalidOperationException("ノイズ除去モードを選んでください。");
         var voice = request.Voice ?? throw new InvalidOperationException("先に声を登録してください。");
         return request.ReduceNoise
-            ? new CombinedFilter(path, voice, request.BlockMs, request.Processing)
-            : new VoxLock(path, voice, request.BlockMs, mode: request.Processing);
+            ? new CombinedFilter(path, voice, request.BlockMs, request.Processing, request.OverlapFocus)
+            : new VoxLock(path, voice, request.BlockMs, mode: request.Processing, overlapFocus: request.OverlapFocus);
     }
 
     public float[]? Run(Request r, Action<Update> report, CancellationToken stop)
@@ -143,7 +143,33 @@ internal sealed class WindowsAudio : IAudio, IDisposable
         }
 
         report(new("準備中", "端末内でモデルを読み込んでいます。"));
+        if (r.Job == Job.Test)
+        {
+            using var speaker = manager.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            if (Cable(speaker)) throw new InvalidOperationException("試聴するには、Windows の既定の出力をヘッドホンに変更してください。");
+            Preview(r, Load, y => Record(mic, y, false, report, stop),
+                y => Play(speaker, y, r.Processing, stop), report, stop);
+            return null;
+        }
         using var filter = Load(r);
+        WarmUp(filter, r, stop);
+        if (r.OutputId == UsbAudio.Id)
+        {
+            var local = OpenMic(manager, report, stop);
+            Stream(mic, null, local, filter, r, report, stop, _endpoint);
+            return null;
+        }
+        if (r.OutputId == null) throw new InvalidOperationException("出力先を選択してください。");
+        using var cable = manager.GetDevice(r.OutputId);
+        // Never substitute a system speaker if the cable disappears.
+        if (cable.DataFlow != DataFlow.Render || !Cable(cable))
+            throw new InvalidOperationException("VB-CABLE を再選択してください。");
+        Stream(mic, cable, null, filter, r, report, stop);
+        return null;
+    }
+
+    private static void WarmUp(IFilter filter, Request r, CancellationToken stop)
+    {
         // Run both the first-block and steady-state paths before opening WASAPI.
         // JIT, lazy native initialization and the first model run then consume
         // no capture queue space. The silent prefix never reaches either sink.
@@ -155,28 +181,6 @@ internal sealed class WindowsAudio : IAudio, IDisposable
             filter.Process(silence, discard, r.Strength, r.Gain, r.AutoLevel);
         }
         stop.ThrowIfCancellationRequested();
-        if (r.Job == Job.Stream)
-        {
-            if (r.OutputId == UsbAudio.Id)
-            {
-                var local = OpenMic(manager, report, stop);
-                Stream(mic, null, local, filter, r, report, stop, _endpoint);
-                return null;
-            }
-            if (r.OutputId == null) throw new InvalidOperationException("出力先を選択してください。");
-            using var cable = manager.GetDevice(r.OutputId);
-            // Never substitute a system speaker if the cable disappears.
-            if (cable.DataFlow != DataFlow.Render || !Cable(cable))
-                throw new InvalidOperationException("VB-CABLE を再選択してください。");
-            Stream(mic, cable, null, filter, r, report, stop);
-        }
-        else
-        {
-            using var speaker = manager.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            if (Cable(speaker)) throw new InvalidOperationException("試聴するには、Windows の既定の出力をヘッドホンに変更してください。");
-            Test(mic, speaker, filter, r, report, stop);
-        }
-        return null;
     }
 
     private static WasapiCapture Capture(MMDevice mic) =>
@@ -277,8 +281,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
         if (ended.Task.Result is Exception ex) throw ex;
     }
 
-    // Expand mono to stereo only when WASAPI asks for it. No second full
-    // recording or four-second stereo copy is retained for preview.
+    // Expand mono to stereo only when WASAPI asks for it.
     internal sealed class PreviewSource(float[] audio, Dsp dsp) : IWaveProvider
     {
         private int _position;
@@ -293,39 +296,63 @@ internal sealed class WindowsAudio : IAudio, IDisposable
         }
     }
 
-    // Capture is disposed before playback and no audio is routed to the cable.
-    private static void Test(MMDevice mic, MMDevice speaker, IFilter filter, Request r,
-        Action<Update> report, CancellationToken stop)
+    // The comparison replays the identical capture, once per setting.
+    // Only the offline comparison keeps a second mono buffer. Finish and
+    // dispose each model before opening the next one.
+    internal static void Preview(Request r, Func<Request, IFilter> load, Action<float[]> record,
+        Action<float[]> play, Action<Update> report, CancellationToken stop)
     {
-        int n = filter.BlockSamples;
-        float[] y = new float[VoiceSample.Count + 2 * n + 4800 / n * n];
+        bool compare = r.Isolate && r.OverlapFocus;
+        float[]? replay = null;
         try
         {
-            Record(mic, y, false, report, stop);
-            long start = Stopwatch.GetTimestamp();
-            for (int i = 0; i < y.Length; i += n)
+            for (int pass = 0; pass < (compare ? 2 : 1); pass++)
             {
                 stop.ThrowIfCancellationRequested();
-                if (i % (Rate / 5) == 0)
-                    report(new("処理中", $"試聴用に音声を処理しています。{i * 100 / y.Length}%"));
-                // Both filters stage their input before writing output.
-                filter.Process(y.AsSpan(i,n), y.AsSpan(i,n), r.Strength, r.Gain, r.AutoLevel);
+                using var filter = load(r with { OverlapFocus = pass == 1 });
+                WarmUp(filter, r, stop);
+                int n = filter.BlockSamples;
+                float[] y = replay ?? new float[VoiceSample.Count + 2 * n + 4800 / n * n];
+                try
+                {
+                    if (pass == 0)
+                    {
+                        record(y);
+                        if (compare) replay = y.ToArray();
+                    }
+                    string label = !compare ? "処理後の音声" : pass == 0 ? "① 重なり対策オフ" : "② 重なり対策オン";
+                    long start = Stopwatch.GetTimestamp();
+                    for (int i = 0; i < y.Length; i += n)
+                    {
+                        stop.ThrowIfCancellationRequested();
+                        if (i % (Rate / 5) == 0)
+                            report(new("処理中", $"{label}　{i * 100 / y.Length}%"));
+                        filter.Process(y.AsSpan(i,n), y.AsSpan(i,n), r.Strength, r.Gain, r.AutoLevel);
+                    }
+                    double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds * n / y.Length;
+                    stop.ThrowIfCancellationRequested();
+                    report(new("試聴中", $"{label}　平均 {ms:F1} ms / {n/48} ms", TimeMs: ms));
+                    play(y);
+                }
+                finally { Array.Clear(y); }
             }
-            double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds * n / y.Length;
-            var stream = new PreviewSource(y, Dsp.Get(r.Processing));
-            using var player = Player(speaker);
-            var ended = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
-            player.PlaybackStopped += (_, e) => ended.TrySetResult(e.Exception);
-            player.Init(stream);
-            stop.ThrowIfCancellationRequested();
-            report(new("試聴中", $"処理後の音声を再生しています。平均 {ms:F1} ms / {n/48} ms", TimeMs: ms));
-            player.Play();
-            long clock = Environment.TickCount64;
-            while (!ended.Task.IsCompleted && !stop.WaitHandle.WaitOne(60))
-                if (Environment.TickCount64 - clock > 9000) throw new TimeoutException("再生先を確認してください。");
-            stop.ThrowIfCancellationRequested();
-            if (ended.Task.Result is Exception ex) throw ex;
         }
-        finally { Array.Clear(y); }
+        finally { if (replay != null) Array.Clear(replay); }
+    }
+
+    private static void Play(MMDevice speaker, float[] y, DspMode processing, CancellationToken stop)
+    {
+        var stream = new PreviewSource(y, Dsp.Get(processing));
+        using var player = Player(speaker);
+        var ended = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        player.PlaybackStopped += (_, e) => ended.TrySetResult(e.Exception);
+        player.Init(stream);
+        stop.ThrowIfCancellationRequested();
+        player.Play();
+        long clock = Environment.TickCount64;
+        while (!ended.Task.IsCompleted && !stop.WaitHandle.WaitOne(60))
+            if (Environment.TickCount64 - clock > 9000) throw new TimeoutException("再生先を確認してください。");
+        stop.ThrowIfCancellationRequested();
+        if (ended.Task.Result is Exception ex) throw ex;
     }
 }

@@ -8,7 +8,7 @@ namespace SumiMic;
 
 // Only a confirmed, still-active stream has a record. Never store audio here.
 internal sealed record StreamResume(string InputId, string OutputId, string? UsbId, bool Voice, bool Noise,
-    string? ProfileId, int BlockMs, int Strength, int Gain, bool AutoLevel)
+    string? ProfileId, int BlockMs, int Strength, int Gain, bool AutoLevel, bool OverlapFocus = false)
 {
     internal static string Profile(float[] sample) =>
         Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(sample.AsSpan())));

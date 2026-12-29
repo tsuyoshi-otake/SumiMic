@@ -47,6 +47,7 @@ static void Until(Func<bool> condition)
 Assert(WindowsAudio.IsCable("CABLE Input (VB-Audio Virtual Cable)") &&
        !WindowsAudio.IsCable("ヘッドホン (Realtek Audio)") &&
        !WindowsAudio.IsCable("Virtual Cable"), "cable filter");
+PreviewChecks.Run();
 var io = new FakeAudio();
 var store = new MemoryVoice();
 var w = new MainWindow(io, store);
@@ -175,7 +176,9 @@ Assert(io.Last!.Job == Job.Enroll && io.Last.Processing == expectedChoice, "enro
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
 Assert(io.Last is {Job: Job.Stream, Isolate: true, BlockMs: 80, Voice.Length:48000, OutputId:UsbAudio.Id}, "voice stream");
-Assert(!io.Last.ReduceNoise && !B("UpdateNow").IsEnabled, "voice alone, no update during call");
+var focus = Find<CheckBox>("OverlapFocus");
+Assert(!focus.IsEnabled && !io.Last.OverlapFocus && !io.Last.ReduceNoise && !B("UpdateNow").IsEnabled,
+    "voice alone by default, no focus change or update during call");
 Assert(!picker.IsEnabled && io.Last.Processing == expectedChoice, "DSP locked during stream");
 Assert(!preview.IsEnabled && !B("VoiceMode").IsEnabled && Find<Slider>("Gain").IsEnabled, "lock controls");
 Assert(Find<TextBlock>("Timing").Text!.Contains("/ 80 ms　再生待ち 65 ms"), "block budget and playback queue");
@@ -190,20 +193,23 @@ Assert(io.Last.Levels().gain == 1.25f, "live gain");
 Click("Start");
 Until(() => preview.IsEnabled);
 var blocks = Find<ComboBox>("Block");
+Assert(focus.IsEnabled, "overlap focus available while idle");
+focus.IsChecked = true;
+Assert(preview.Content?.ToString() == "4秒録音して比較", "single capture comparison button");
 foreach (var (index, ms) in new[] { (1, 40), (2, 160) })
 {
     blocks.SelectedIndex = index;
     Click("Preview");
     Until(() => preview.IsEnabled);
-    Assert(io.Last is {Job: Job.Test, Isolate: true} && io.Last.BlockMs == ms, "VoxLock block selection");
+    Assert(io.Last is {Job: Job.Test, Isolate: true, OverlapFocus: true} && io.Last.BlockMs == ms, "VoxLock block selection");
 }
 Click("NoiseMode");
 Click("Preview");
 Until(() => preview.IsEnabled);
-Assert(io.Last is {Job: Job.Test, ReduceNoise: true, Isolate: true, Voice.Length:48000}, "dual preview");
+Assert(io.Last is {Job: Job.Test, ReduceNoise: true, Isolate: true, OverlapFocus: true, Voice.Length:48000}, "dual preview");
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
-Assert(io.Last is {Job: Job.Stream, ReduceNoise: true, Isolate: true}, "dual live stream");
+Assert(io.Last is {Job: Job.Stream, ReduceNoise: true, Isolate: true, OverlapFocus: true}, "dual live stream");
 Click("Start");
 Until(() => preview.IsEnabled);
 Click("SaveVoice");
@@ -214,6 +220,7 @@ Assert(!store.Exists && !preview.IsEnabled && oldVoice.All(x=>x==0), "forget sam
 picker.SelectedIndex = 0;
 Click("VoiceMode");
 io.Cable = true;
+Assert(preview.Content?.ToString() == "4秒録音して試聴", "noise only skips comparison");
 Click("Refresh");
 Until(() => preview.IsEnabled);
 routes.SelectedIndex = 1;
@@ -224,7 +231,7 @@ Assert(routes.SelectedIndex == 1 && io.Connections == connections, "refresh leav
 Assert(Find<TextBlock>("DiscordHint").Text!.Contains("CABLE Output"), "optional VB route");
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
-Assert(io.Last is {Isolate:false, Voice:null, Processing:DspMode.Auto, OutputId:"vb"}, "noise stream");
+Assert(io.Last is {Isolate:false, Voice:null, OverlapFocus:false, Processing:DspMode.Auto, OutputId:"vb"}, "noise stream");
 w.Close();
 Until(() => !w.IsVisible);
 io = new FakeAudio { Installed = true, NoInput = true };
@@ -332,10 +339,11 @@ Assert(memory.Last == null && io.Last?.Job == Job.Connect, "first run must be si
 Click("NoiseMode");
 Find<ComboBox>("Input").SelectedIndex = 0; // Non-default microphone
 Find<ComboBox>("Block").SelectedIndex = 2;
+Find<CheckBox>("OverlapFocus").IsChecked = true;
 Find<Slider>("Strength").Value = 55;
 Click("Start");
 Until(Live);
-Assert(memory.Last is { InputId:"webcam", OutputId:UsbAudio.Id, Noise:true, Voice:true, BlockMs:160 },
+Assert(memory.Last is { InputId:"webcam", OutputId:UsbAudio.Id, Noise:true, Voice:true, BlockMs:160, OverlapFocus:true },
     "remember confirmed stream immediately, before shutdown");
 Find<CheckBox>("AutoLevel").IsChecked = false;
 Find<Slider>("Gain").Value = 0;
@@ -346,7 +354,8 @@ Assert(sent is { Gain:0, Strength:55, AutoLevel:false }, "exit while live keeps 
 Launch();
 Until(Live);
 Assert(io.Last is { Job:Job.Stream, InputId:"webcam", OutputId:UsbAudio.Id, ReduceNoise:true,
-    Isolate:true, BlockMs:160, Strength:.55f, Gain:0, AutoLevel:false, Voice.Length:48000 } && io.Streams == 1,
+    Isolate:true, BlockMs:160, Strength:.55f, Gain:0, AutoLevel:false, OverlapFocus:true, Voice.Length:48000 }
+    && Find<CheckBox>("OverlapFocus").IsChecked == true && io.Streams == 1,
     "restart using exact devices, dual filters, saved profile and live levels");
 Assert(Find<TextBlock>("ResumeHint").Text!.Contains("再開しました"), "automatic resume indicated");
 w.Hide();

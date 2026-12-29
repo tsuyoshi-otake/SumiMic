@@ -6,13 +6,15 @@ public sealed class VoxLock : IFilter
 {
     private readonly VoxStream _model;
     private readonly VoiceResidual _residual = new();
+    private readonly VoiceOverlap? _overlap;
     private readonly OutputLevel _level;
     public float CorrectionDb => _level.CorrectionDb;
     private readonly Converter3 _decimator, _interpolator;
     private readonly float[] _low, _clean, _silence;
     public int BlockSamples => _silence.Length;
 
-    public VoxLock(string folder, float[] sample, int milliseconds = 80, int threads = 1, DspMode mode = DspMode.Auto)
+    public VoxLock(string folder, float[] sample, int milliseconds = 80, int threads = 1,
+        DspMode mode = DspMode.Auto, bool overlapFocus = false)
     {
         if (milliseconds is not (40 or 80 or 160)) throw new ArgumentOutOfRangeException(nameof(milliseconds));
         var dsp = Dsp.Get(mode);
@@ -22,6 +24,7 @@ public sealed class VoxLock : IFilter
         _silence = new float[milliseconds * 48];
         _decimator = new Converter3(BlockSamples, dsp);
         _interpolator = new Converter3(BlockSamples, dsp);
+        if (overlapFocus) _overlap = new VoiceOverlap(sample, BlockSamples);
         _model = new VoxStream(folder, sample, _low.Length, threads, dsp);
     }
 
@@ -31,12 +34,18 @@ public sealed class VoxLock : IFilter
         _decimator.Down(input, _low);
         _model.Process(_low, _clean);
         _residual.Apply(_low, _clean);
+        _overlap?.Capture(input);
         _interpolator.Up(_clean, output);
+        _overlap?.Apply(output);
         // No dry path in speaker mode, even at minimum strength or during stalls.
         return _level.Apply(output, _silence, 1, gain, autoLevel);
     }
 
-    public void Dispose() => _model.Dispose();
+    public void Dispose()
+    {
+        _overlap?.Clear();
+        _model.Dispose();
+    }
 }
 
 // Streaming v2 ONNX interface. Speaker tensors are bound once and recurrent

@@ -21,6 +21,12 @@ static double Snr(ReadOnlySpan<float> reference, ReadOnlySpan<float> estimate)
 
 static float[] Read(string f) => MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(f)).ToArray();
 
+if (args is ["--overlap" or "--overlap-agc", var modelFolder, var casesFolder])
+{
+    OverlapChecks.Render(modelFolder, casesFolder, args[0] == "--overlap-agc");
+    return;
+}
+
 if (args.Length == 3 && args[0] == "--memory")
 {
     MemoryChecks.Run(args[1], args[2]);
@@ -197,13 +203,40 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
         Compare($"VoxLock with AGC {ms}", boosted);
         Require(boosted.Max(Math.Abs) <= .891251, "VoxLock AGC peak");
     }
+    // The optional stage can only reduce a sample. A quiet comparison
+    // or an unvoiced profile is allowed to produce identical output.
+    {
+        var original = voice.ToArray();
+        var x = data == null ? Noise(3840 * 3) : Read(Path.Combine(data, "talk48.f32"))[..(3840 * 3)];
+        float[] Render(bool focus)
+        {
+            using var filter = new VoxLock(folder, voice, mode: mode, overlapFocus: focus);
+            var y = x.ToArray();
+            for (int i = 0; i < y.Length; i += filter.BlockSamples)
+            {
+                var frame = y.AsSpan(i, filter.BlockSamples);
+                filter.Process(frame, frame, 1, 1);
+            }
+            return y;
+        }
+        var baseline = Render(false);
+        var focused = Render(true);
+        Require(voice.SequenceEqual(original), "overlap focus enrollment");
+        for (int i = 0; i < focused.Length; i++)
+            Require(Math.Abs(focused[i]) <= Math.Abs(baseline[i]) && focused[i] * baseline[i] >= 0,
+                "overlap focus introduced a signal");
+        Require(focused.All(float.IsFinite) && focused.Take(1152).All(v => v == 0), "overlap focus routing");
+        Compare("VoxLock overlap focus", focused);
+        Console.WriteLine("VoxLock overlap focus and unchanged voice profile OK");
+    }
     // Compare each combined mode to the explicit chain. This also checks
     // in-place preview, all hop boundaries and applying gain only once.
     foreach (int ms in new[] { 40, 80, 160 })
     {
-        using var combined = new CombinedFilter(folder, voice, ms, mode);
+        bool focus = ms != 80;
+        using var combined = new CombinedFilter(folder, voice, ms, mode, focus);
         using var noise = new DpdfNet(folder, mode);
-        using var speaker = new VoxLock(folder, voice, ms, mode: mode);
+        using var speaker = new VoxLock(folder, voice, ms, mode: mode, overlapFocus: focus);
         int n = combined.BlockSamples;
         var input = data == null ? Noise(n * 5) : Read(Path.Combine(data, "talk48.f32"))[..(n * 5)];
         var expected = new float[n];

@@ -27,6 +27,7 @@ public sealed partial class MainWindow
     private void RestoreStream(StreamResume last)
     {
         Modes(last.Noise, last.Voice);
+        if (last.Voice) OverlapFocus.IsChecked = last.OverlapFocus;
         Block.SelectedIndex = last.BlockMs switch { 40 => 1, 160 => 2, _ => 0 };
         Strength.Value = last.Strength;
         Gain.Value = last.Gain;
@@ -49,7 +50,7 @@ public sealed partial class MainWindow
             _activeStream = new(request.InputId, request.OutputId!,
                 request.OutputId == UsbAudio.Id ? _audio.Identity?.ToString() : null,
                 request.Isolate, request.ReduceNoise, request.Isolate ? StreamResume.Profile(request.Voice!) : null,
-                request.BlockMs, (int)Strength.Value, (int)Gain.Value, _autoLevel);
+                request.BlockMs, (int)Strength.Value, (int)Gain.Value, _autoLevel, request.OverlapFocus);
             RememberStream();
         }
     }

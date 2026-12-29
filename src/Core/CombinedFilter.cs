@@ -9,9 +9,9 @@ public sealed class CombinedFilter : IFilter
     public int BlockSamples => _voice.BlockSamples;
     public float CorrectionDb => _noise.CorrectionDb;
 
-    public CombinedFilter(string folder, float[] sample, int milliseconds, DspMode mode)
+    public CombinedFilter(string folder, float[] sample, int milliseconds, DspMode mode, bool overlapFocus = false)
     {
-        _voice = new VoxLock(folder, sample, milliseconds, mode: mode);
+        _voice = new VoxLock(folder, sample, milliseconds, mode: mode, overlapFocus: overlapFocus);
         try
         {
             _stage = new float[BlockSamples];

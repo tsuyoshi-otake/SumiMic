@@ -94,13 +94,15 @@
                 <Button Grid.Column="2" Classes="link" x:Name="SaveVoice" Content="このPCに保存" ToolTip.Tip="選択したマイクと3秒の声をこの Windows ユーザー用に暗号化して保存します。"/>
                 <Button Grid.Column="3" Classes="link" x:Name="Forget" Content="削除"/>
               </Grid>
-              <Grid ColumnDefinitions="92,*">
+              <Grid ColumnDefinitions="92,*,Auto">
                 <TextBlock VerticalAlignment="Center" Text="処理単位"/>
                 <ComboBox x:Name="Block" Grid.Column="1" SelectedIndex="0" AutomationProperties.Name="VoxLock 処理単位">
                   <ComboBoxItem Content="標準　80 ms"/>
                   <ComboBoxItem Content="低遅延　40 ms"/>
                   <ComboBoxItem Content="省CPU　160 ms（遅延が増えます）"/>
                 </ComboBox>
+                <CheckBox x:Name="OverlapFocus" Grid.Column="2" Margin="14,0,0,0" FontSize="14"
+                          Content="声の重なり対策" ToolTip.Tip="同時に話すとき、登録した声の特徴を強く参照します。自分の声が途切れるときはオフにしてください。"/>
               </Grid>
             </StackPanel>
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">

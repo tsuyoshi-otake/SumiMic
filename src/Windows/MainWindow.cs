@@ -62,6 +62,13 @@ public sealed partial class MainWindow : Window
         Cable.SelectionChanged += (_, _) => { if (!_loading) Idle(); };
         NoiseMode.Click += (_, _) => Modes(!_noise, _voice);
         VoiceMode.Click += (_, _) => Modes(_noise, !_voice);
+        OverlapFocus.IsChecked = DesktopSettings.Read("OverlapFocus");
+        OverlapFocus.IsCheckedChanged += (_, _) => Idle();
+        OverlapFocus.Click += (_, _) =>
+        {
+            try { DesktopSettings.Write("OverlapFocus", OverlapFocus.IsChecked == true); }
+            catch (Exception) { NotifyUser("声の重なり対策の設定を保存できませんでした。"); }
+        };
         Strength.ValueChanged += (_, _) => Levels();
         Gain.ValueChanged += (_, _) => Levels();
         AutoLevel.IsCheckedChanged += (_, _) =>
@@ -169,7 +176,7 @@ public sealed partial class MainWindow : Window
         Input.IsEnabled = ready && mic;
         Cable.IsEnabled = ready && route != null;
         Setup.IsEnabled = Refresh.IsEnabled = NoiseMode.IsEnabled = VoiceMode.IsEnabled = ready;
-        SimdPicker.IsEnabled = Block.IsEnabled = ready;
+        SimdPicker.IsEnabled = Block.IsEnabled = OverlapFocus.IsEnabled = ready;
         NoiseOptions.IsEnabled = AutoLevel.IsEnabled = Gain.IsEnabled = ready || (_current != null && _job == Job.Stream);
         Enroll.IsEnabled = ready && mic;
         Forget.IsEnabled = ready;
@@ -181,6 +188,7 @@ public sealed partial class MainWindow : Window
             : _saved ? "登録済み　このPCに保存済み" : _store?.Exists == true ? "一時登録中　前の見本は保存済み" : "一時登録中　終了時に消去";
         Enroll.Content = _sample == null ? "声を4秒登録" : "再登録";
         Preview.IsEnabled = ready && canSend;
+        Preview.Content = _voice && OverlapFocus.IsChecked == true ? "4秒録音して比較" : "4秒録音して試聴";
         Start.IsEnabled = !_loading && (_current != null || setup || mic);
         Start.Classes.Set("stopping", _current != null);
         UpdateResumeHint();
@@ -206,6 +214,7 @@ public sealed partial class MainWindow : Window
         string? text = Input.SelectedItem == null ? "マイクを接続して「デバイスを再検出」を押してください。"
             : _voice && _sample == null ? "VoxLock を使うには、先に声を登録してください。"
             : Cable.SelectedItem is not Device { NeedsSetup: false } ? "「仮想マイクの準備」から設定してください。試聴はそのまま使えます。"
+            : _voice && OverlapFocus.IsChecked == true ? "「4秒録音して比較」で同じ録音を対策オフ、オンの順に再生します。"
             : _voice && _noise ? "声を抽出してから環境音を抑えます。音が途切れたら片方をオフにしてください。"
             : Cable.SelectedItem is Device { Id: UsbAudio.Id } && _audio.ConnectedMic != null
                 ? "仮想マイクは接続済みです。「送信を開始」を押すまで無音です。"
@@ -304,7 +313,8 @@ public sealed partial class MainWindow : Window
             job is Job.Stream or Job.Connect ? (Cable.SelectedItem as Device)?.Id : null, !connecting && _voice, !connecting && _voice ? _sample : null,
             Block.SelectedIndex switch { 1 => 40, 2 => 160, _ => 80 }, _strength, _gain, _autoLevel,
             () => (Volatile.Read(ref _strength), Volatile.Read(ref _gain), Volatile.Read(ref _autoLevel)),
-            (SimdPicker.SelectedItem as DspChoice)?.Mode ?? DspMode.Auto, ReduceNoise: _noise);
+            (SimdPicker.SelectedItem as DspChoice)?.Mode ?? DspMode.Auto, ReduceNoise: _noise,
+            OverlapFocus: _voice && job is (Job.Test or Job.Stream) && OverlapFocus.IsChecked == true);
         string? message = null;
         bool error = false;
         double previewMs = 0;
