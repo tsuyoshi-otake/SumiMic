@@ -35,6 +35,17 @@ static class MemoryChecks
                 }
                 Console.WriteLine($"Pass {round+1}: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms per 960 ms of audio");
                 Report("active");
+                if (mode == "multi")
+                {
+                    ((IStreamReset)filter).Reset();
+                    ((IIdleFilter)filter).Suspend();
+                    Report("usb-standby");
+                    long wake = Stopwatch.GetTimestamp();
+                    ((IIdleFilter)filter).Resume();
+                    Console.WriteLine($"Reload {Stopwatch.GetElapsedTime(wake).TotalMilliseconds:F1} ms");
+                    filter.Process(x, y, 1, 1, true);
+                    Report("resumed");
+                }
             }
             Report("stopped");
         }

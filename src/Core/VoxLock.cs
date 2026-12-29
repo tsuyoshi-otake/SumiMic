@@ -5,7 +5,7 @@ namespace SumiMic.Core;
 // These numbers are persisted. Value 3 was retired after v0.7.6.
 public enum VoiceSeparation { Standard = 0, Focus = 1, MultiTalker = 2 }
 
-public sealed class VoxLock : IFilter, IStreamReset
+public sealed class VoxLock : IFilter, IStreamReset, IIdleFilter
 {
     private readonly VoxStream _model;
     private readonly VoiceResidual _residual = new();
@@ -55,6 +55,9 @@ public sealed class VoxLock : IFilter, IStreamReset
         _level.Reset();
     }
 
+    void IIdleFilter.Suspend() => _model.Suspend();
+    void IIdleFilter.Resume() => _model.Resume();
+
     public void Dispose()
     {
         _overlap?.Clear();
@@ -70,9 +73,9 @@ internal sealed unsafe class VoxStream : IDisposable
     private readonly int _length;
     private readonly Dsp _dsp;
     private readonly Network _net;
-    private readonly OrtIoBinding _initial, _afterFirst;
+    private readonly Network.Binding _initial, _afterFirst;
     private readonly OrtValue _h0, _c0, _h1, _c1;
-    private OrtIoBinding _current, _next;
+    private Network.Binding _current, _next;
     private readonly float[] _wav, _head, _frames, _firstFrames, _overlap = new float[Tail];
     private static readonly string[] Names = ["wav", "enroll_n", "k", "v", "h", "c"];
     private static readonly string[] Results = ["frames", "h_out", "c_out"];
@@ -108,7 +111,9 @@ internal sealed unsafe class VoxStream : IDisposable
         _firstFrames = new float[(k - 1) * 512];
         // The encoders share tensor shapes but their keys and values are specific to the separator.
         string prefix = multiTalker ? "multi_" : "";
-        _net = new Network(Path.Combine(folder, prefix + "chunk_int8.onnx"), threads);
+        // The first and steady blocks have different lengths. Avoid retaining
+        // a second allocation plan for the multi-talker graph.
+        _net = new Network(Path.Combine(folder, prefix + "chunk_int8.onnx"), threads, memoryPattern: !multiTalker);
         try
         {
             var profile = _net.Zeros(257, 376);
@@ -175,5 +180,7 @@ internal sealed unsafe class VoxStream : IDisposable
         Array.Clear(_head);
     }
 
+    internal void Suspend() => _net.Suspend();
+    internal void Resume() => _net.Resume();
     public void Dispose() => _net.Dispose();
 }

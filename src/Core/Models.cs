@@ -19,22 +19,32 @@ internal interface IStreamReset
     void Reset();
 }
 
+// For a long pause in USB reads, keep the speaker tensors but release the
+// streaming session. Only the inference worker calls these methods.
+internal interface IIdleFilter
+{
+    void Suspend();
+    void Resume();
+}
+
 internal sealed class Network : IDisposable
 {
     // Delay construction until Metadata or Prepare. VoxLock's one-shot
     // enrollment session is then gone before the streaming weights load.
-    private readonly Lazy<InferenceSession> _session;
+    private readonly Func<InferenceSession> _load;
+    private InferenceSession? _session;
+    private InferenceSession Session => _session ??= _load();
     private readonly RunOptions _run;
     private readonly List<OrtValue> _memory = [];
-    private readonly List<OrtIoBinding> _bindings = [];
-    public IReadOnlyDictionary<string, string> Metadata => _session.Value.ModelMetadata.CustomMetadataMap;
-    public Network(string path, int threads, bool prepack = true, bool oneShot = false)
+    private readonly List<Binding> _bindings = [];
+    public IReadOnlyDictionary<string, string> Metadata => Session.ModelMetadata.CustomMetadataMap;
+    public Network(string path, int threads, bool prepack = true, bool oneShot = false, bool memoryPattern = true)
     {
-        _session = new(() => Load(path, threads, prepack, oneShot));
+        _load = () => Load(path, threads, prepack, oneShot, memoryPattern);
         _run = new RunOptions();
     }
 
-    private static InferenceSession Load(string path, int threads, bool prepack, bool oneShot)
+    private static InferenceSession Load(string path, int threads, bool prepack, bool oneShot, bool memoryPattern)
     {
         using var opt = new SessionOptions
         {
@@ -43,6 +53,7 @@ internal sealed class Network : IDisposable
             // Enrollment runs once. Keeping its intermediate allocations in
             // an arena until disposal only raises the startup high-water mark.
             EnableCpuMemArena = !oneShot,
+            EnableMemoryPattern = memoryPattern,
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
         };
         opt.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
@@ -77,24 +88,53 @@ internal sealed class Network : IDisposable
     // ORT's collection-based Run marshals the names and handles on every call.
     // All buffers are CPU tensors. Bind each state direction once so the hot
     // path only dispatches a native run and observes the same backing arrays.
-    public OrtIoBinding Prepare(string[] inputs, OrtValue[] values, string[] outputs, OrtValue[] results)
+    internal sealed class Binding(string[] inputs, OrtValue[] values, string[] outputs, OrtValue[] results)
     {
-        var binding = _session.Value.CreateIoBinding();
+        internal OrtIoBinding? Active { get; private set; }
+
+        internal void Open(InferenceSession session)
+        {
+            if (Active != null) return;
+            Active = session.CreateIoBinding();
+            for (int i = 0; i < inputs.Length; i++) Active.BindInput(inputs[i], values[i]);
+            for (int i = 0; i < outputs.Length; i++) Active.BindOutput(outputs[i], results[i]);
+        }
+
+        internal void Close()
+        {
+            Active?.Dispose();
+            Active = null;
+        }
+    }
+
+    public Binding Prepare(string[] inputs, OrtValue[] values, string[] outputs, OrtValue[] results)
+    {
+        var binding = new Binding(inputs, values, outputs, results);
         _bindings.Add(binding);
-        for (int i = 0; i < inputs.Length; i++) binding.BindInput(inputs[i], values[i]);
-        for (int i = 0; i < outputs.Length; i++) binding.BindOutput(outputs[i], results[i]);
+        binding.Open(Session);
         return binding;
     }
 
-    public void Run(OrtIoBinding binding) => _session.Value.RunWithBinding(_run, binding);
+    public void Run(Binding binding) => _session!.RunWithBinding(_run, binding.Active!);
+
+    internal void Suspend()
+    {
+        foreach (var binding in _bindings) binding.Close();
+        _session?.Dispose();
+        _session = null;
+    }
+
+    internal void Resume()
+    {
+        foreach (var binding in _bindings) binding.Open(Session);
+    }
 
     public void Dispose()
     {
-        foreach (var b in _bindings) b.Dispose();
+        Suspend();
         _bindings.Clear();
         foreach (var m in _memory) m.Dispose();
         _memory.Clear();
-        if (_session.IsValueCreated) _session.Value.Dispose();
         _run.Dispose();
     }
 }
@@ -108,11 +148,11 @@ public sealed class DpdfNet : IFilter, IStreamReset
     public float CorrectionDb => _level.CorrectionDb;
     private readonly float[] _frame = new float[960], _dry = new float[5 * 480];
     private readonly float[] _spec = new float[962], _enhanced = new float[962];
-    private OrtIoBinding _current, _next;
+    private Network.Binding _current, _next;
     private static readonly string[] Inputs = ["spec", "state_in"], Outputs = ["spec_e", "state_out"];
     private readonly OrtValue _stateA, _stateB;
     private readonly float[] _initialNorm;
-    private readonly OrtIoBinding _firstBinding;
+    private readonly Network.Binding _firstBinding;
     private int _offset;
     private bool _first = true;
 

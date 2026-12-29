@@ -1,10 +1,12 @@
 <img src="src/Windows/Logo.png" alt="" width="72" height="72">
 
-# SumiMic 0.7.9
+# SumiMic 0.7.10（テスト版）
 
 SumiMic は Microsoft Teams や Discord で使える Windows x64 向けの仮想マイクアプリ（試作版）です。既定の「自分の声だけを残す」で周囲の話し声を抑えます。打鍵音や空調音も気になるときは「環境音を抑える」を追加でオンにできます。音声は端末内で処理します。NVIDIA 製 GPU や RTX Voice は不要です。
 
-**[Windows x64 インストーラーをダウンロード](https://github.com/tsuyoshi-otake/SumiMic/releases/download/v0.7.9/SumiMic-0.7.9-Setup-x64.exe)**　[リリースノートと SHA-256](https://github.com/tsuyoshi-otake/SumiMic/releases/tag/v0.7.9)
+**[公開版 v0.7.9 の Windows x64 インストーラーをダウンロード](https://github.com/tsuyoshi-otake/SumiMic/releases/download/v0.7.9/SumiMic-0.7.9-Setup-x64.exe)**　[リリースノートと SHA-256](https://github.com/tsuyoshi-otake/SumiMic/releases/tag/v0.7.9)
+
+このソースの v0.7.10 では、多人数AI の処理に使う CPU 時間と仮想マイクの使用待ち中のメモリ使用量を減らしました。[旧版との比較と条件](VERIFICATION.md#multi-performance)
 
 v0.7.0〜v0.7.8 をお使いの方は、通話や配信を終えて「送信を停止」→「アップデート」を押してください。保存した声、テーマ、USB ID を引き継ぎます。
 
@@ -54,7 +56,7 @@ Windows の USB Audio と同梱の [USBip-win2](https://github.com/vadimgrn/usbi
 
 スピーカーはヘッドホンのままにします。会議参加前に入力メーターやテスト通話で音声を確認してください。声が途切れる場合は、通話アプリ側のノイズ抑制や自動感度調整を変更できる範囲でオフにして比較します。
 
-「仮想マイクの使用待ち」と表示されたら、通話アプリの入力に SumiMic を選んでください。USBip で送信中に読み取り要求がない間は、AI 処理を休止して入力メーターと切断の監視を続けます。通話アプリがマイクを開いたままの場合は処理も続きます。アプリ側でミュートした場合や単に無音になった場合に必ず休止するわけではありません。[負荷とメモリの検証](VERIFICATION.md#resources)
+「仮想マイクの使用待ち」と表示されたら、通話アプリの入力に SumiMic を選んでください。USBip で送信中に読み取り要求がない間は、AI 処理を休止して入力メーターと切断の監視を続けます。使用待ちが30秒続くと声の特徴を保持したまま話者抽出モデルを解放します。再開時は最初の入力をためながらモデルを読み込むため、PC によっては短い無音が生じます。読み込みが遅れると直近の入力が優先されるため、マイクを開いた直後はメーターの反応を確かめてから話してください。通話アプリがマイクを開いたままの場合は処理も続きます。アプリ側でミュートした場合や単に無音になった場合に必ず休止するわけではありません。[負荷とメモリの検証](VERIFICATION.md#resources)
 
 「送信を停止」すると物理マイクと推論処理を解放し、仮想マイクは無音で残ります。終了や切断で仮想マイクが消えると、通話アプリが別のマイクを選ぶ場合があります。**終了前に通話をミュートし、再接続後は入力先を確認してください。**
 
@@ -150,7 +152,7 @@ v0.7.3 以降は、48 kHz と 16 kHz の変換で子音の高域が弱くなる�
 
 [送信中の画面例とメーターの配置](docs/SumiMic-voice.png)
 
-VoxLock の「処理単位」は、最初は「標準　80 ms」で試してください。PC に余力があれば「低遅延　40 ms」、音切れや負荷警告が続くときは「省CPU　160 ms」を選べます。160 ms 設定はまとめて処理する時間を長くするため、声が相手に届くまでの待ち時間も増えます。設定変更の前に送信を止めてください。環境音だけが気になるときは DPDFNet2 を試してください。
+VoxLock の「処理単位」は、最初は「標準　80 ms」で試してください。PC に余力があれば「低遅延　40 ms」、音切れや負荷警告が続くときは「省CPU　160 ms」を選べます。160 ms 設定はまとめて処理する時間を長くするため、声が相手に届くまでの待ち時間も増えます。処理単位は送信中にも変更できます。環境音だけが気になるときは DPDFNet2 を試してください。
 
 | 送信中の表示 | 読み方 |
 | --- | --- |
@@ -182,6 +184,7 @@ VoxLock の「処理単位」は、最初は「標準　80 ms」で試してく�
 - [src/Windows](src/Windows) は Avalonia と NAudio WASAPI の共有モードを使います。48 kHz のモノラル入力を処理します。試聴は録音デバイスを閉じた後に既定の再生先に出力します。試聴中は録音バッファーを再利用し、ステレオ化は再生時に必要な分だけ行います。
 - [LocalMic.cs](src/Core/LocalMic.cs) と [UsbMicrophone.cs](src/Core/UsbMicrophone.cs) は USB/IP と USB Audio Class 1.0 の録音専用デバイスを実装しています。USBip の接続は 127.0.0.1 上の一時ポート限定です。起動ごとのバス ID と単一接続を使用し、物理 USB 機器の転送や外部ネットワークへの公開はしません。USB には 48 kHz モノラル PCM16 を渡します。従来の VB-CABLE 出力では左右に同じ音を渡します。
 - メモリ節約のため、ビルド時に ONNX モデルを ORT 形式に変換し、実行時にマッピングします。DPDFNet2 では重みの追加コピーを抑えます。VoxLock は声の登録処理の終了後に通話用モデルを開きます。推論用の状態テンソルは停止時に明示的に解放します。
+- [多人数AI の変換](scripts/optimize_multi.py) では6段の話者分離処理の間でデータの並びをそろえ、転置と整形を減らします。重みと数値精度は元のモデルのままです。[ビルド時の照合](scripts/OrtPack/MultiParity.cs) で変換前後の ORT を実行し、40・80・160 ms の各設定で出力波形と再帰状態がビット単位で一致しなければビルドを停止します。
 - 推論は専用スレッドで走ります。[PlayoutBuffer.cs](src/Core/PlayoutBuffer.cs) が再生待ちの量を監視し、入出力のずれを補正します。音声の供給が途切れた部分は無音で埋めます。入力キューのあふれ、モデルの例外、デバイス切断などでは送信を停止します。エラー時にフィルターなしへ自動で切り替えることはありません。
 - 依存ライブラリとモデルの出典は [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) を参照してください。統合セットアップは [NSIS](installer/SumiMic.nsi) で作成します。[DriverSetup.cs](src/Windows/DriverSetup.cs) が既存の導入状況と同梱セットアップの SHA-256 を確認します。管理者承認を求めるのは公式 USBip の導入時だけです。
 
@@ -197,11 +200,11 @@ VoxLock の「処理単位」は、最初は「標準　80 ms」で試してく�
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install ziglang==0.14.1
+.\.venv\Scripts\python.exe -m pip install ziglang==0.14.1 onnx==1.24.0
 .\.venv\Scripts\python.exe scripts\build.py
 ```
 
-ビルドスクリプトは Hugging Face の固定リビジョンから5ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した5ファイルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.7.9-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
+ビルドスクリプトは Hugging Face の固定リビジョンから5ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した5ファイルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.7.10-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
 
 統合 EXE はポータブル版を作った後、amd64-unicode のスタブとプラグインを備えた NSIS 3.11 の makensis を PATH に追加して生成します。Debian 13 の nsis と nsis-common で確認しました。
 
@@ -209,7 +212,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\setup.py
 ```
 
-出力は dist/SumiMic-0.7.9-Setup-x64.exe です。ビルド時にポータブル版を一時展開し、同じファイル一覧からインストールと削除の対象を生成します。セットアップの /S はアプリとショートカットを導入し、声の登録を開きません。ドライバーの追加には画面上の選択と管理者承認が必要です。
+出力は dist/SumiMic-0.7.10-Setup-x64.exe です。ビルド時にポータブル版を一時展開し、同じファイル一覧からインストールと削除の対象を生成します。セットアップの /S はアプリとショートカットを導入し、声の登録を開きません。ドライバーの追加には画面上の選択と管理者承認が必要です。
 
 ### テスト
 
@@ -220,11 +223,11 @@ dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts= -- --check-se
 dotnet run --project tests -c Release -- models --all
 dotnet run --project tests -c Release -- --bench models
 dotnet run --project tests -c Release -- --cpu models
-dotnet run --project tests -c Release -- --memory models voice
+dotnet run --project tests -c Release -- --memory models multi
 dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts=
 ```
 
-Linux x86-64 では Python 環境に同じ ziglang を入れ、.NET SDK 10、GCC、binutils、bash と日本語フォントを用意します。
+Linux x86-64 では Python 環境に同じ ziglang と onnx を入れ、.NET SDK 10、GCC、binutils、bash と日本語フォントを用意します。
 
 ```bash
 python scripts/models.py
@@ -234,6 +237,6 @@ dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts=
 python scripts/build.py
 ```
 
-配布版と同じ条件で試す場合は、テストの models を展開後の SumiMic/models のパスに置き換えます。ソース直下の models は開発用 ONNX です。--cpu は合成入力で各モードを3回測定します。cpu_s_per_s は音声1秒分に使った CPU 秒、wall_s_per_s は実際に経過した秒数です。--memory は raw（フィルターなし）、noise、voice、multi（多人数AI）、eco のいずれかを指定し、開始と停止を3回繰り返してメモリを記録します。checks-ui でも同じ引数が使えます。
+配布版と同じ条件で試す場合は、テストの models を展開後の SumiMic/models のパスに置き換えます。ソース直下の models は開発用 ONNX です。--cpu は合成入力で各モードを3回測定します。cpu_s_per_s は音声1秒分に使った CPU 秒、wall_s_per_s は実際に経過した秒数です。--memory は raw（フィルターなし）、noise、voice、multi（多人数AI）、eco のいずれかを指定し、開始と停止を3回繰り返してメモリを記録します。multi では使用待ちと復帰後のメモリ、再読み込み時間も確認できます。checks-ui でも同じ引数が使えます。
 
 --bench は定常状態の処理時間と推論スレッドの .NET メモリ割り当てを測ります。合成信号が既定です。テストの --all を指定すると、利用可能な全方式で両モデルの出力も比較します。test-win64.sh は Windows 用 DLL とテスト対象の機械語セクションをバイト比較し、Microsoft x64 呼び出し規約で DSP と推論のテストを行います。checks-ui は模擬デバイスを使った画面操作と、build/screen.png、build/voice.png の描画を行います。テスト方法と動作確認の範囲は [VERIFICATION.md](VERIFICATION.md) にまとめています。

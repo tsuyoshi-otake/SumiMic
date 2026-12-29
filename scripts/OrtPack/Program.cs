@@ -4,9 +4,19 @@ using Microsoft.ML.OnnxRuntime;
 // layouts. Use the exact same ORT version as the shipped runtime.
 if (args.Length < 2) throw new ArgumentException("Expected output folder and ONNX files");
 Directory.CreateDirectory(args[0]);
-foreach (string file in args.Skip(1))
+bool verifyMulti = args[1] == "--multi-reference";
+foreach (string file in args.Skip(verifyMulti ? 3 : 1))
+    Pack(file, Path.Combine(args[0], Path.ChangeExtension(Path.GetFileName(file), ".ort")));
+if (verifyMulti)
 {
-    string packed = Path.Combine(args[0], Path.ChangeExtension(Path.GetFileName(file), ".ort"));
+    string baseline = Path.Combine(args[0], "reference.ort");
+    Pack(args[2], baseline);
+    MultiParity.Check(baseline, Path.Combine(args[0], "multi_chunk_int8.ort"));
+    File.Delete(baseline);
+}
+
+static void Pack(string file, string packed)
+{
     using var options = new SessionOptions
     {
         InterOpNumThreads = 1, IntraOpNumThreads = 1,

@@ -1,4 +1,4 @@
-SumiMic 0.7.9 third-party components
+SumiMic 0.7.10 third-party components
 
 DPDFNet2 48 kHz HR, Ceva-IP (Apache License 2.0)
 https://github.com/ceva-ip/DPDFNet
@@ -19,6 +19,8 @@ VoxLock Multi-talker ONNX (crowd6 v2), cci497 (Apache License 2.0)
 https://huggingface.co/cci497/voxlock-multitalker-bilingual-onnx/tree/7419f8123e4b0bff6e14765929bec27ddefea940
 Fine-tuned from VoxLock. SumiMic renamed and converted enroll.onnx and chunk_int8.onnx
 to multi_enroll.ort and multi_chunk_int8.ort with ONNX Runtime 1.32.0.
+SumiMic changed the intermediate tensor layout of the six separator stages
+in the multi-talker chunk graph. It retains the original trained weights.
 See Apache-2.0.txt and VoxLock-NOTICE.txt. Both models have the same upstream notice.
 
 Microsoft.ML.OnnxRuntime 1.32.0 and managed bindings (MIT)

@@ -249,12 +249,10 @@ internal sealed class WindowsAudio : IAudio, IDisposable
             // Only an explicit device change needs to reopen the route.
             if (devices.InputId != r.InputId || devices.OutputId != r.OutputId) return;
             if (ended.IsCompleted) throw ended.Result;
-            using var filter = Load(r);
-            WarmUp(filter, r, stop);
-            if (!ReferenceEquals(r, live.Current)) continue;
-            var levels = r.Levels();
-            using var pump = new AudioPump(filter, levels.strength, levels.gain, levels.autoLevel,
+            using var pump = AudioPump.Start(() => Load(r), f => WarmUp(f, r, stop),
                 r.Processing, onDemand: local != null);
+            if (!ReferenceEquals(r, live.Current)) continue;
+            (pump.Strength, pump.Gain, pump.AutoLevel) = r.Levels();
             if (!live.Attach(r, pump)) continue;
             try
             {
@@ -265,7 +263,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
                     startDevices();
                     started = true;
                 }
-                int budget = filter.BlockSamples / 48;
+                int budget = pump.BlockMs;
                 while (WaitHandle.WaitAny(signals, 75) == WaitHandle.WaitTimeout)
                 {
                     if (ended.IsCompleted) throw ended.Result;

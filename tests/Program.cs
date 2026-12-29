@@ -267,6 +267,11 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
             for (int pass = 0; pass < 2; pass++)
             {
                 ((IStreamReset)combined).Reset();
+                if (pass == 1)
+                {
+                    ((IIdleFilter)combined).Suspend();
+                    ((IIdleFilter)combined).Resume();
+                }
                 for (int j = 0; j < input.Length; j += n)
                 {
                     combined.Process(originalInput.AsSpan(j, n), stage, j < 3*n ? .8f : 0f, 1.15f, true);
@@ -274,7 +279,7 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
                 }
                 combined.Process(originalInput.AsSpan(0, n), stage, .8f, 1.15f, true);
             }
-            Console.WriteLine($"Reused {separation} + DPDFNet2 after reset matches fresh inference");
+            Console.WriteLine($"Reused {separation} + DPDFNet2 after reset and standby matches fresh inference");
         }
     }
     Console.WriteLine("Combined VoxLock + DPDFNet2 at 40, 80 and 160 ms with one final AGC OK");

@@ -14,8 +14,10 @@ public sealed class AudioPump : IDisposable
     private bool _autoLevel;
     private readonly Thread _worker;
     private readonly bool _onDemand;
-    private bool _stopped, _reading, _reset;
-    private const int ReaderTimeoutMs = 200;
+    private bool _stopped, _reading, _reset, _suspended;
+    private readonly int _idleMs;
+    private const int ReaderTimeoutMs = 200, StandbyMs = 30_000;
+    internal int BlockMs => _filter.BlockSamples / 48;
     private Exception? _failure;
     private float _inPeak, _outPeak;
     private double _ms;
@@ -27,7 +29,11 @@ public sealed class AudioPump : IDisposable
     internal bool WaitingForReader { get { lock (_gate) return _onDemand && !_reading; } }
 
     public AudioPump(IFilter filter, float strength, float gain, bool autoLevel = false, DspMode mode = DspMode.Auto, bool onDemand = false)
+        : this(filter, strength, gain, autoLevel, mode, onDemand, StandbyMs) { }
+
+    private AudioPump(IFilter filter, float strength, float gain, bool autoLevel, DspMode mode, bool onDemand, int idleMs, Thread? owner = null)
     {
+        _idleMs = idleMs;
         _filter = filter;
         _onDemand = onDemand;
         AutoLevel = autoLevel;
@@ -37,8 +43,31 @@ public sealed class AudioPump : IDisposable
         // Capacity covers short scheduling stalls. It is not a startup delay.
         _capture = new SampleQueue(PlayoutBuffer.Capacity(block));
         _playback = new PlayoutBuffer(block, Dsp.Get(mode));
-        _worker = new Thread(Work) { Name = "SumiMic inference", IsBackground = true };
-        _worker.Start();
+        _worker = owner ?? Worker(Work);
+        if (owner == null) _worker.Start();
+    }
+
+    private static Thread Worker(ThreadStart run) => new(run) { Name = "SumiMic inference", IsBackground = true };
+
+    // Allocate, warm up, run and reload on the same thread. Native allocators
+    // can then reuse their per-thread pools after a long USB pause.
+    internal static AudioPump Start(Func<IFilter> load, Action<IFilter> warmUp, DspMode mode, bool onDemand,
+        int idleMs = StandbyMs)
+    {
+        var ready = new TaskCompletionSource<AudioPump>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Worker(() =>
+        {
+            try
+            {
+                using var filter = load();
+                warmUp(filter);
+                var pump = new AudioPump(filter, 1, 1, false, mode, onDemand, idleMs, Thread.CurrentThread);
+                ready.SetResult(pump);
+                pump.Work();
+            }
+            catch (Exception e) { ready.TrySetException(e); }
+        }).Start();
+        return ready.Task.GetAwaiter().GetResult();
     }
 
     public (float input, float output, double ms, int gaps, Exception? error, float correction, int queuedMs) Status()
@@ -85,6 +114,15 @@ public sealed class AudioPump : IDisposable
                 // microphone data or wake the worker without a USB reader.
                 if (_reading && _ticks - _renderTicks > ReaderTimeoutMs) PauseLocked();
                 if (!_reading) return;
+                if (_suspended)
+                {
+                    // On a slow cold start, keep the most recent input and
+                    // leave half the queue free for the first inference.
+                    int limit = (_capture.Count + _capture.Free) / 2;
+                    if (input.Length > limit) input = input[^limit..];
+                    int excess = _capture.Count + input.Length - limit;
+                    if (excess > 0) _capture.Drop(excess);
+                }
             }
             // A backlog must not become a delayed conversation. Never bypass
             // the model. A visible stop is preferable to passing raw speech.
@@ -114,7 +152,7 @@ public sealed class AudioPump : IDisposable
     }
 
     // A USB microphone has no render clock while no call is using it.
-    // Keep the model warm, but do not retain speech from before the call.
+    // Keep the model warm through short pauses. Discard pre-call speech.
     internal void PullMono(Span<float> mono)
     {
         lock (_gate)
@@ -122,6 +160,8 @@ public sealed class AudioPump : IDisposable
             if (_stopped) { mono.Clear(); return; }
             long now = Environment.TickCount64;
             if (_onDemand && _reading && now - _renderTicks > ReaderTimeoutMs) PauseLocked();
+            // Start loading immediately, while the first input block fills.
+            if (!_reading && _onDemand) Monitor.Pulse(_gate);
             _reading = true;
             _renderTicks = now;
             _playback.ReadMono(mono);
@@ -153,18 +193,43 @@ public sealed class AudioPump : IDisposable
         int n = _filter.BlockSamples;
         var x = new float[n];
         var y = new float[n];
+        var idle = _onDemand ? _filter as IIdleFilter : null;
         try
         {
             while (true)
             {
-                bool reset;
+                bool reset, suspend, resume;
                 lock (_gate)
                 {
-                    while (!_stopped && !_reset && _capture.Count < n) Monitor.Wait(_gate);
-                    if (_stopped) break;
-                    reset = _reset;
+                    while (true)
+                    {
+                        if (_stopped) return;
+                        reset = _reset;
+                        resume = !reset && _reading && _suspended;
+                        suspend = false;
+                        if (reset || resume || _capture.Count >= n) break;
+                        if (idle != null && !_reading && !_suspended)
+                        {
+                            long wait = _idleMs - (Environment.TickCount64 - _renderTicks);
+                            if (wait <= 0) { _suspended = suspend = true; break; }
+                            Monitor.Wait(_gate, (int)wait);
+                        }
+                        else Monitor.Wait(_gate);
+                    }
                     _reset = false;
-                    if (!reset) _capture.Read(x);
+                    if (!reset && !resume && !suspend) _capture.Read(x);
+                }
+                // Never load or release a model while holding the callback lock.
+                // Recheck read state, cancellation and pending resets afterwards.
+                if (suspend || resume)
+                {
+                    if (suspend) idle!.Suspend();
+                    else
+                    {
+                        idle!.Resume();
+                        lock (_gate) _suspended = false;
+                    }
+                    continue;
                 }
                 if (reset)
                 {

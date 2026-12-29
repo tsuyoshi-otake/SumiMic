@@ -2,7 +2,7 @@ namespace SumiMic.Core;
 
 // Keep both models' streaming state. The 10 ms DPDFNet2 hops fit every
 // VoxLock block. Only the last stage adjusts the output volume.
-public sealed class CombinedFilter : IFilter, IStreamReset
+public sealed class CombinedFilter : IFilter, IStreamReset, IIdleFilter
 {
     private readonly IFilter _noise, _voice;
     private readonly float[] _stage;
@@ -42,6 +42,9 @@ public sealed class CombinedFilter : IFilter, IStreamReset
         ((IStreamReset)_noise).Reset();
         Array.Clear(_stage);
     }
+
+    void IIdleFilter.Suspend() => ((IIdleFilter)_voice).Suspend();
+    void IIdleFilter.Resume() => ((IIdleFilter)_voice).Resume();
 
     public void Dispose()
     {

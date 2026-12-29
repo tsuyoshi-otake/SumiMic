@@ -75,9 +75,79 @@ static class StreamChecks
         Console.WriteLine("USB idle, reader timeout and immediate reconnect during inference OK");
     }
 
+    private sealed class Standby(bool failOnResume) : IFilter, IIdleFilter
+    {
+        public int BlockSamples => 480;
+        public float CorrectionDb => 0;
+        public int Suspends, Resumes, Calls;
+        public readonly ManualResetEventSlim Waking = new(), Ready = new();
+        public void Suspend() => Interlocked.Increment(ref Suspends);
+        public void Resume()
+        {
+            Waking.Set();
+            if (!Ready.Wait(3000)) throw new TimeoutException();
+            if (failOnResume) throw new InvalidOperationException("simulated reload failure");
+            Interlocked.Increment(ref Resumes);
+        }
+        public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel)
+        {
+            if (Suspends != Resumes) throw new Exception("processed while asleep");
+            input.CopyTo(output);
+            Interlocked.Increment(ref Calls);
+            return 0;
+        }
+        public void Dispose() { Waking.Dispose(); Ready.Dispose(); }
+    }
+
+    private static void LongPause(bool failOnResume)
+    {
+        var filter = new Standby(failOnResume);
+        using var pump = AudioPump.Start(() => filter, _ => { }, DspMode.Auto, onDemand: true, idleMs: 80);
+        var x = Enumerable.Repeat(.75f, 480).ToArray();
+        var y = new float[480];
+        Require(SpinWait.SpinUntil(() => Volatile.Read(ref filter.Suspends) == 1, 2000), "USB standby");
+        pump.Push(x);
+        Require(filter.Calls == 0 && !filter.Waking.IsSet, "input woke the idle model");
+        pump.PullMono(y);
+        Require(filter.Waking.Wait(2000), "USB first read did not start reload");
+        // Callbacks can still enqueue and disconnect while loading. No audio
+        // from the first reader should survive into the second one.
+        for (int i = 0; i < 50; i++) pump.Push(x);
+        Require(pump.Status().error == null, "slow startup overflowed the capture queue");
+        pump.PauseOutput();
+        pump.PullMono(y);
+        Require(y.All(v => v == 0), "output while reloading");
+        Array.Fill(x, -.25f);
+        for (int j = 0; j < 4; j++) pump.Push(x);
+        filter.Ready.Set();
+        if (failOnResume)
+        {
+            Require(SpinWait.SpinUntil(() => pump.Status().error is InvalidOperationException, 2000), "reload failure lost");
+            Array.Fill(y, 1f);
+            pump.PullMono(y);
+            Require(filter.Calls == 0 && y.All(v => v == 0), "audio escaped on reload failure");
+            return;
+        }
+        Require(SpinWait.SpinUntil(() => pump.Status().queuedMs == 40, 2000), "no output after reload");
+        pump.PullMono(y);
+        Require(y.All(v => v == -.25f) && filter.Calls == 4 && filter.Resumes == 1, "stale audio after standby");
+        pump.PauseOutput();
+        Require(SpinWait.SpinUntil(() => Volatile.Read(ref filter.Suspends) == 2, 2000), "second standby");
+    }
+
     public static void Run(float[] input)
     {
         Demand();
+        try
+        {
+            using var bad = AudioPump.Start(() => throw new InvalidDataException("missing model"),
+                _ => { }, DspMode.Auto, true);
+            throw new Exception("startup failure lost");
+        }
+        catch (InvalidDataException) { }
+        LongPause(false);
+        LongPause(true);
+        Console.WriteLine("USB standby, reconnect during reload and fail-closed recovery OK");
         var y = new float[960];
         using (var filter = new HalfLevel())
         using (var pump = new AudioPump(filter, 1, 1))
