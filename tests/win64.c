@@ -32,3 +32,11 @@ WRAP_WIDE(avx512)
 LEVELS()
 LEVELS(_avx2)
 LEVELS(_avx512)
+#define PLAYOUT(suffix) \
+  extern W void w_sm_stereo##suffix(float*, float*, int); \
+  void sm_stereo##suffix(float *a, float *b, int n) { w_sm_stereo##suffix(a,b,n); } \
+  extern W void w_sm_scores##suffix(float*, float*); \
+  void sm_scores##suffix(float *a, float *b) { w_sm_scores##suffix(a,b); }
+PLAYOUT()
+PLAYOUT(_avx2)
+PLAYOUT(_avx512)

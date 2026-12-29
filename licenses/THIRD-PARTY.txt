@@ -1,4 +1,4 @@
-SumiMic 0.2.0 third-party components
+SumiMic 0.3.0 third-party components
 
 DPDFNet2 48 kHz HR, Ceva-IP (Apache License 2.0)
 https://github.com/ceva-ip/DPDFNet

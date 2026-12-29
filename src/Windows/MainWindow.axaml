@@ -159,8 +159,9 @@
               <Grid ColumnDefinitions="92,*">
                 <TextBlock VerticalAlignment="Center" Text="処理単位"/>
                 <ComboBox x:Name="Block" Grid.Column="1" SelectedIndex="0" AutomationProperties.Name="VoxLock 処理単位">
-                  <ComboBoxItem Content="負荷優先　80 ms"/>
-                  <ComboBoxItem Content="遅延優先　40 ms"/>
+                  <ComboBoxItem Content="標準　80 ms"/>
+                  <ComboBoxItem Content="低遅延　40 ms"/>
+                  <ComboBoxItem Content="省CPU　160 ms（遅延が増えます）"/>
                 </ComboBox>
               </Grid>
             </StackPanel>

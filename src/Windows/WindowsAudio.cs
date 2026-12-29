@@ -17,7 +17,8 @@ internal record Request(Job Job, string InputId, string? OutputId, bool Isolate,
     Func<(float strength, float gain, bool autoLevel)> Levels,
     DspMode Processing = DspMode.Auto);
 internal record Update(string Status, string Text, float Input = 0, float Output = 0,
-    double TimeMs = 0, int Gaps = 0, bool Sending = false, float CorrectionDb = 0);
+    double TimeMs = 0, int Gaps = 0, bool Sending = false, float CorrectionDb = 0,
+    int QueuedMs = 0, int BudgetMs = 0);
 internal interface IAudio
 {
     Endpoints List();
@@ -127,7 +128,7 @@ internal sealed class WindowsAudio : IAudio
     private static void Stream(MMDevice mic, MMDevice cable, IFilter filter,
         Request r, Action<Update> report, CancellationToken stop)
     {
-        using var pump = new AudioPump(filter, r.Strength, r.Gain, r.AutoLevel);
+        using var pump = new AudioPump(filter, r.Strength, r.Gain, r.AutoLevel, r.Processing);
         using var render = Player(cable);
         using var capture = Capture(mic);
         var ended = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -148,11 +149,11 @@ internal sealed class WindowsAudio : IAudio
                 (pump.Strength, pump.Gain, pump.AutoLevel) = r.Levels();
                 var s = pump.Status();
                 if (s.error != null) throw s.error;
-                double budget = filter.BlockSamples / 48.0;
+                int budget = filter.BlockSamples / 48;
                 report(new("送信中", s.ms > budget * .93
                     ? "処理負荷が高くなっています。音切れが続くと送信を停止します。"
                     : "Discord の入力デバイスに CABLE Output を選んでください。",
-                    s.input, s.output, s.ms, s.gaps, true, s.correction));
+                    s.input, s.output, s.ms, s.gaps, true, s.correction, s.queuedMs, budget));
             }
         }
         finally
@@ -230,7 +231,7 @@ internal sealed class WindowsAudio : IAudio
             }
             double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds * n / y.Length;
             var samples = MemoryMarshal.Cast<byte,float>(stereo.AsSpan());
-            for (int i = 0; i < y.Length; i++) samples[2*i] = samples[2*i+1] = y[i];
+            Dsp.Get(r.Processing).Stereo(y, samples);
             using var stream = new RawSourceWaveStream(new MemoryStream(stereo), OutputFormat);
             using var player = Player(speaker);
             var ended = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);

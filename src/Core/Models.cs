@@ -16,6 +16,7 @@ internal sealed class Network : IDisposable
     private readonly InferenceSession _session;
     private readonly RunOptions _run;
     private readonly List<OrtValue> _memory = [];
+    private readonly List<OrtIoBinding> _bindings = [];
     public IReadOnlyDictionary<string, string> Metadata => _session.ModelMetadata.CustomMetadataMap;
     public Network(string path, int threads)
     {
@@ -40,11 +41,24 @@ internal sealed class Network : IDisposable
     public OrtValue Zeros(params long[] dims) =>
         Bind(new float[checked((int)dims.Aggregate(1L, (m, n) => m * n))], dims);
 
-    public void Run(string[] inputs, OrtValue[] values, string[] outputs, OrtValue[] results) =>
-        _session.Run(_run, inputs, values, outputs, results);
+    // ORT's collection-based Run marshals the names and handles on every call.
+    // All buffers are CPU tensors. Bind each state direction once so the hot
+    // path only dispatches a native run and observes the same backing arrays.
+    public OrtIoBinding Prepare(string[] inputs, OrtValue[] values, string[] outputs, OrtValue[] results)
+    {
+        var binding = _session.CreateIoBinding();
+        _bindings.Add(binding);
+        for (int i = 0; i < inputs.Length; i++) binding.BindInput(inputs[i], values[i]);
+        for (int i = 0; i < outputs.Length; i++) binding.BindOutput(outputs[i], results[i]);
+        return binding;
+    }
+
+    public void Run(OrtIoBinding binding) => _session.RunWithBinding(_run, binding);
 
     public void Dispose()
     {
+        foreach (var b in _bindings) b.Dispose();
+        _bindings.Clear();
         foreach (var m in _memory) m.Dispose();
         _memory.Clear();
         _session.Dispose();
@@ -61,7 +75,7 @@ public sealed class DpdfNet : IFilter
     public float CorrectionDb => _level.CorrectionDb;
     private readonly float[] _frame = new float[960], _dry = new float[5 * 480];
     private readonly float[] _spec = new float[962], _enhanced = new float[962];
-    private readonly OrtValue[] _in, _out;
+    private OrtIoBinding _current, _next;
     private static readonly string[] Inputs = ["spec", "state_in"], Outputs = ["spec_e", "state_out"];
     private int _offset;
     private bool _first = true;
@@ -80,8 +94,12 @@ public sealed class DpdfNet : IFilter
             foreach (string key in new[] { "erb_norm_init", "spec_norm_init" })
                 foreach (string text in meta[key].Split(','))
                     state[i++] = float.Parse(text, CultureInfo.InvariantCulture);
-            _in = [_net.Bind(_spec, 1, 1, 481, 2), _net.Bind(state, state.Length)];
-            _out = [_net.Bind(_enhanced, 1, 1, 481, 2), _net.Zeros(state.Length)];
+            var spec = _net.Bind(_spec, 1, 1, 481, 2);
+            var enhanced = _net.Bind(_enhanced, 1, 1, 481, 2);
+            var a = _net.Bind(state, state.Length);
+            var b = _net.Zeros(state.Length);
+            _current = _net.Prepare(Inputs, [spec, a], Outputs, [enhanced, b]);
+            _next = _net.Prepare(Inputs, [spec, b], Outputs, [enhanced, a]);
         }
         catch { _net.Dispose(); throw; }
     }
@@ -102,8 +120,8 @@ public sealed class DpdfNet : IFilter
         else
         {
             _stft.Analyze(_frame, _spec);
-            _net.Run(Inputs, _in, Outputs, _out);
-            (_in[1], _out[1]) = (_out[1], _in[1]);
+            _net.Run(_current);
+            (_current, _next) = (_next, _current);
             _stft.Synthesize(_enhanced, output);
             float a = Math.Clamp(strength, 0f, 1f);
             peak = _level.Apply(output, dry, a, gain, autoLevel);

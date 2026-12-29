@@ -16,6 +16,9 @@ public sealed partial class MainWindow : Window
         public override string ToString() => "DSP　" + DspSupport.Name(Mode);
     }
 
+    private static readonly IBrush ErrorDot = Brush.Parse("#FF8A80"), ActiveDot = Brush.Parse("#67EBB6"),
+        BusyDot = Brush.Parse("#F1C567"), IdleDot = Brush.Parse("#A3B5CC"),
+        ErrorText = Brush.Parse("#FFB8AD"), NormalText = Brush.Parse("#D1DFF1");
     private readonly IAudio _audio;
     private bool _voice, _loading, _closing;
     private CancellationTokenSource? _current;
@@ -144,12 +147,12 @@ public sealed partial class MainWindow : Window
     {
         StateLabel.Text = info.Status;
         ShowCorrection(info.Sending ? info.CorrectionDb : null);
-        Dot.Fill = Brush.Parse(error ? "#FF8A80" : info.Sending ? "#67EBB6" : _current != null ? "#F1C567" : "#A3B5CC");
-        Message.Foreground = Brush.Parse(error ? "#FFB8AD" : "#D1DFF1");
+        Dot.Fill = error ? ErrorDot : info.Sending ? ActiveDot : _current != null ? BusyDot : IdleDot;
+        Message.Foreground = error ? ErrorText : NormalText;
         Message.Text = info.Text;
-        Timing.Text = info.TimeMs > 0
-            ? $"処理 {info.TimeMs:F1} ms　/　音切れ {info.Gaps} 回"
-            : "48 kHz    /    モノラル";
+        Timing.Text = info.Sending
+            ? $"処理 {info.TimeMs:F1} / {info.BudgetMs} ms　再生待ち {info.QueuedMs} ms　音切れ {info.Gaps} 回"
+            : info.TimeMs > 0 ? $"平均処理 {info.TimeMs:F1} ms" : "48 kHz    /    モノラル";
         Meter(InLevel, InDb, info.Input);
         Meter(OutLevel, OutDb, info.Output);
     }
@@ -204,7 +207,7 @@ public sealed partial class MainWindow : Window
         ReadyControls();
         ShowStatus(new("準備中", "マイクを準備しています。"));
         var request = new Request(job, mic.Id, (Cable.SelectedItem as Device)?.Id, _voice, _sample,
-            Block.SelectedIndex == 1 ? 40 : 80, _strength, _gain, _autoLevel,
+            Block.SelectedIndex switch { 1 => 40, 2 => 160, _ => 80 }, _strength, _gain, _autoLevel,
             () => (Volatile.Read(ref _strength), Volatile.Read(ref _gain), Volatile.Read(ref _autoLevel)),
             (SimdPicker.SelectedItem as DspChoice)?.Mode ?? DspMode.Auto);
         string? message = null;
@@ -235,7 +238,8 @@ public sealed partial class MainWindow : Window
             {
                 int budget = request.Isolate ? request.BlockMs : 10;
                 string advice = previewMs < .93 * budget ? "試聴の録音は保存されていません。"
-                    : request.Isolate && request.BlockMs == 40 ? "音切れ対策に「負荷優先」を試してください。"
+                    : request.Isolate && request.BlockMs == 40 ? "音切れ対策に「標準　80 ms」を試してください。"
+                    : request.Isolate && request.BlockMs == 80 ? "音切れ対策に「省CPU　160 ms」を試してください。"
                     : "音切れの可能性があります。CPU 負荷を下げてください。";
                 message = $"試聴完了　平均 {previewMs:F1} ms / {budget} ms　{advice}";
             }

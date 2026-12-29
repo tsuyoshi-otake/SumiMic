@@ -21,6 +21,12 @@ static double Snr(ReadOnlySpan<float> reference, ReadOnlySpan<float> estimate)
 
 static float[] Read(string f) => MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(f)).ToArray();
 
+if (args.Length >= 2 && args[0] == "--bench")
+{
+    InferenceBench.Run(args[1], args.Length > 2 ? args[2] : null);
+    return;
+}
+
 var random = new Random(142);
 float[] Noise(int count) => Enumerable.Range(0, count).Select(_ => .2f * random.NextSingle() - .1f).ToArray();
 
@@ -79,6 +85,7 @@ catch (InvalidDataException) { }
 Require(VoiceSample.Prepare(Noise(VoiceSample.Count)).Length == 48000, "voice length");
 Console.WriteLine("FFT vs DFT, STFT, clipping, resampling and enrollment OK");
 StreamChecks.Run(signal);
+PlayoutChecks.Run();
 StreamChecks.Benchmark(signal);
 SimdChecks.Benchmark(signal);
 bool all = args.Contains("--all");
@@ -112,6 +119,7 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
         Require(y.All(float.IsFinite), "DPDF finite");
         if (data != null)
         {
+            PlayoutChecks.Replay(y);
             var snr = Snr(Read(Path.Combine(data,"dpdf.f32")), y.AsSpan(480));
             Console.WriteLine($"DPDFNet2 vs reference SNR {snr:F1} dB");
             Require(snr > 65, "DPDF reference");
@@ -128,10 +136,12 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
         Require(boosted.Max(Math.Abs) <= .891251, "DPDF AGC peak");
     }
     float[] voice = data == null ? Noise(48000) : Read(Path.Combine(data,"voice.f32"));
-    foreach (int block in new[] {640,1280})
+    foreach (int block in new[] {640,1280,2560})
     {
         using var net = new VoxStream(folder, voice, block, 1, dsp);
         var x = data == null ? Noise(block*3) : Read(Path.Combine(data, "talk16.f32"));
+        int valid = x.Length;
+        if (valid % block != 0) Array.Resize(ref x, (valid / block + 1) * block);
         var y = new float[x.Length];
         watch.Restart();
         for (int i = 0; i < y.Length; i += block)
@@ -141,31 +151,33 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
         Require(y.All(float.IsFinite) && y.Take(384).All(v=>v==0), "VoxLock leading delay");
         if (data != null)
         {
-            var snr = Snr(Read(Path.Combine(data,"vox.f32")).AsSpan(0, y.Length - 384), y.AsSpan(384));
+            var snr = Snr(Read(Path.Combine(data,"vox.f32")).AsSpan(0, valid - 384), y.AsSpan(384, valid - 384));
             Console.WriteLine($"VoxLock vs reference SNR {snr:F1} dB");
             Require(snr > (block == 640 ? 65 : 20), "VoxLock reference");
         }
     }
-    using (var net = new VoxLock(folder, voice, mode: mode))
+    foreach (int ms in new[] {80,160})
+    using (var net = new VoxLock(folder, voice, ms, mode: mode))
     {
         int size = net.BlockSamples;
         var x = data == null ? Noise(size*3) : Read(Path.Combine(data, "talk48.f32"));
+        if (x.Length % size != 0) Array.Resize(ref x, (x.Length / size + 1) * size);
         var y = new float[x.Length];
         for (int i = 0; i < x.Length; i += size)
             net.Process(x.AsSpan(i,size), y.AsSpan(i,size), 0, 1);
-        Compare("VoxLock resampled", y);
+        Compare($"VoxLock resampled {ms}", y);
         Require(y.All(float.IsFinite) && y.Take(1152).All(v=>v==0), "VoxLock routing");
         if (data != null)
         {
             float[] target = Read(Path.Combine(data,"target48.f32"));
             double best = Enumerable.Range(1236,20).Max(d=>Snr(target.AsSpan(0,target.Length-d), y.AsSpan(d)));
-            Console.WriteLine($"Voice through 48k I/O vs target {best:F1} dB");
+            Console.WriteLine($"Voice {ms} ms through 48k I/O vs target {best:F1} dB");
             Require(best > 6, "did not isolate the target");
         }
         var boosted = new float[size * 3];
         for (int i = 0; i < boosted.Length; i += size)
             net.Process(x.AsSpan(i,size), boosted.AsSpan(i,size), 0, 1.2f, true);
-        Compare("VoxLock with AGC", boosted);
+        Compare($"VoxLock with AGC {ms}", boosted);
         Require(boosted.Max(Math.Abs) <= .891251, "VoxLock AGC peak");
     }
 }

@@ -45,12 +45,27 @@ static class StreamChecks
             pump.PullStereo(y);
             Require(y.All(x => x == 0), "stop silence");
         }
+        // The previous 100 ms capture queue stopped immediately on this
+        // burst. The worker should drain 150 ms of filtered samples in order.
+        using (var filter = new HalfLevel())
+        using (var pump = new AudioPump(filter, 1, 1))
+        {
+            pump.Push(input.AsSpan(0, 7200));
+            Require(SpinWait.SpinUntil(() => pump.Status().queuedMs == 150, 2000), "short stall");
+            for (int j = 0; j < 15; j++)
+            {
+                pump.PullStereo(y);
+                Require(y[0] == .5f * input[j*480] && y[^1] == .5f * input[(j+1)*480-1], "burst order");
+            }
+            var status = pump.Status();
+            Require(status.error == null && status.gaps == 0 && status.queuedMs == 0, "burst drained");
+        }
         foreach (string mode in new[] { "exception", "overflow", "invalid" })
         {
             using var filter = new HalfLevel(mode == "exception");
             using var pump = new AudioPump(filter, 1, 1);
             if (mode == "invalid") pump.Push([float.NaN]);
-            else pump.Push(input.AsSpan(0, mode == "overflow" ? 4801 : 480));
+            else pump.Push(input.AsSpan(0, mode == "overflow" ? 9601 : 480));
             Require(SpinWait.SpinUntil(() => pump.Status().error != null, 2000), mode);
             Array.Fill(y, 1);
             pump.PullStereo(y);

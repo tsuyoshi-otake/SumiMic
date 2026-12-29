@@ -31,7 +31,7 @@ static class LevelChecks
         waveform[480*240] = 1.02f;
         waveform[480*290+31] = -1.7f;
         waveform[480*470+15] = float.NaN;
-        var dry = new float[3840];
+        var dry = new float[7680];
 
         foreach (var mode in SimdChecks.Modes)
         {
@@ -44,7 +44,7 @@ static class LevelChecks
             for (int i = 0; i < 480; i++)
                 Require(Math.Abs(ramp[i] - (.25f + .5f*(i+1)/480)) < 1e-6, "ramp order");
 
-            foreach (int n in new[] {480, 1920, 3840})
+            foreach (int n in new[] {480, 1920, 3840, 7680})
             {
                 var agc = new OutputLevel(dsp);
                 float[] actual = (float[])waveform.Clone();

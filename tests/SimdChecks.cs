@@ -32,6 +32,7 @@ static class SimdChecks
         {
             var dsp = Dsp.Get(mode);
             if (dsp.Mode != mode) throw new Exception("manual dispatch");
+            CheckRender(dsp, signal);
             var st0 = new Stft(baseline);
             var st1 = new Stft(dsp);
             var a = new float[962];
@@ -100,6 +101,37 @@ static class SimdChecks
     }
 
     // Rotate the order every round, using identical inputs and preallocated buffers.
+    private static void CheckRender(Dsp dsp, float[] signal)
+    {
+        float[] dst = new float[2*1441+2];
+        foreach (int n in new[] {0,1,3,4,7,8,13,16,31,32,33,479,480,481,1441})
+        {
+            Array.Fill(dst, 42);
+            dsp.Stereo(signal.AsSpan(3,n), dst.AsSpan(1,n*2));
+            if (dst[0] != 42 || dst[2*n+1] != 42) throw new Exception("stereo boundary");
+            for (int j = 0; j < n; ++j)
+                if (dst[1+2*j] != signal[3+j] || dst[2+2*j] != signal[3+j]) throw new Exception("stereo");
+        }
+        var scores = new float[434];
+        for (int offset = 1; offset < 18; ++offset)
+        {
+            var x = signal.AsSpan(offset, 720);
+            dsp.ScoreLags(x, scores.AsSpan(1,432));
+            if (scores[0] != 0 || scores[^1] != 0) throw new Exception("lag boundary");
+            for (int lag = 144; lag < 576; ++lag)
+            {
+                float sum = 0;
+                for (int i = 0; i < 144; ++i)
+                {
+                    float d = x[i] - x[lag+i];
+                    sum += d*d;
+                }
+                if (scores[lag - 143] != sum) throw new Exception("lag " + lag);
+            }
+        }
+        Console.WriteLine($"{dsp.Mode} stereo tails, ring segments and 432 alignment scores match scalar");
+    }
+
     public static void Benchmark(float[] signal)
     {
         var cases = Modes.Select(mode => new Timings(signal, Dsp.Get(mode))).ToArray();
@@ -116,6 +148,8 @@ static class SimdChecks
         readonly Converter3 _down = new(1920, dsp), _up = new(1920, dsp);
         readonly float[] _spec = new float[962], _pcm = new float[480];
         readonly float[] _lo = new float[640], _hi = new float[1920];
+        readonly float[] _scores = new float[432], _pairs = new float[960];
+        readonly double[] _scoreUs = new double[9], _pairUs = new double[9];
         readonly double[] _fftUs = new double[9], _downUs = new double[9], _upUs = new double[9];
         public void Measure(int round)
         {
@@ -133,9 +167,16 @@ static class SimdChecks
             start = Stopwatch.GetTimestamp();
             for (int i = 0; i < n; i++) _up.Up(_lo, _hi);
             if (round >= 0) _upUs[round] = Stopwatch.GetElapsedTime(start).TotalMicroseconds / n;
+            start = Stopwatch.GetTimestamp();
+            for (int i = 0; i < n*8; ++i) dsp.Stereo(_pcm, _pairs);
+            if (round >= 0) _pairUs[round] = Stopwatch.GetElapsedTime(start).TotalMicroseconds / (8*n);
+            start = Stopwatch.GetTimestamp();
+            for (int i = 0; i < n/4; ++i) dsp.ScoreLags(signal.AsSpan(0,720), _scores);
+            if (round >= 0) _scoreUs[round] = Stopwatch.GetElapsedTime(start).TotalMicroseconds / (n/4);
         }
         public void Print() => Console.WriteLine(
             $"{dsp.Mode} median us: STFT/10ms {_fftUs.Order().ElementAt(4):F2}, " +
-            $"down/40ms {_downUs.Order().ElementAt(4):F2}, up/40ms {_upUs.Order().ElementAt(4):F2}");
+            $"down/40ms {_downUs.Order().ElementAt(4):F2}, up/40ms {_upUs.Order().ElementAt(4):F2}, " +
+            $"stereo/10ms {_pairUs.Order().ElementAt(4):F3}, align {_scoreUs.Order().ElementAt(4):F2}");
     }
 }

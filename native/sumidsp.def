@@ -26,3 +26,9 @@ EXPORTS
     sm_ramp480_avx2
     sm_energy480_avx512
     sm_ramp480_avx512
+    sm_stereo
+    sm_stereo_avx2
+    sm_stereo_avx512
+    sm_scores
+    sm_scores_avx2
+    sm_scores_avx512

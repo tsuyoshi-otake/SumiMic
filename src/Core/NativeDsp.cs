@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 [assembly: InternalsVisibleTo("SumiMic.Check")]
+[assembly: InternalsVisibleTo("SumiMic")]
 namespace SumiMic.Core;
 
 // Bind a complete, immutable kernel set once per supported SIMD width. The
@@ -40,6 +41,8 @@ internal sealed unsafe class Dsp
     private readonly delegate* unmanaged<float*, float*, float*, int, float> _mix, _mix4;
     private readonly delegate* unmanaged<float*, float> _energy;
     private readonly delegate* unmanaged<float*, float*, float*, float> _ramp;
+    private readonly delegate* unmanaged<float*, float*, int, void> _stereo;
+    private readonly delegate* unmanaged<float*, float*, void> _scores;
     private static readonly float[] Ramp = Enumerable.Range(1, 480).Select(i => i / 480f).ToArray();
 
     private Dsp(DspMode mode, int lanes, string suffix)
@@ -58,7 +61,24 @@ internal sealed unsafe class Dsp
         _mix4 = (delegate* unmanaged<float*, float*, float*, int, float>)Export("sm_mix");
         _energy = (delegate* unmanaged<float*, float>)Export("sm_energy480" + suffix);
         _ramp = (delegate* unmanaged<float*, float*, float*, float>)Export("sm_ramp480" + suffix);
+        _stereo = (delegate* unmanaged<float*, float*, int, void>)Export("sm_stereo" + suffix);
+        _scores = (delegate* unmanaged<float*, float*, void>)Export("sm_scores" + suffix);
         Factors = Stft.BuildFactors(lanes / 2);
+    }
+
+    internal void Stereo(ReadOnlySpan<float> mono, Span<float> pairs)
+    {
+        if (pairs.Length / 2 < mono.Length) throw new ArgumentException();
+        int n = mono.Length & -_lanes;
+        if (n > 0)
+            fixed (float* x = mono, y = pairs) _stereo(x, y, n);
+        for (int i = n; i < mono.Length; ++i) pairs[i*2] = pairs[i*2+1] = mono[i];
+    }
+
+    internal void ScoreLags(ReadOnlySpan<float> window, Span<float> scores)
+    {
+        if (window.Length != 720 || scores.Length != 432) throw new ArgumentException();
+        fixed (float* x = window, e = scores) _scores(x, e);
     }
 
     internal float Energy480(ReadOnlySpan<float> frame)

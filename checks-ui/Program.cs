@@ -90,6 +90,7 @@ Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
 Assert(io.Last is {Job: Job.Stream, Isolate: true, BlockMs: 80, Voice.Length:48000, OutputId:"vb"}, "voice stream");
 Assert(!picker.IsEnabled && io.Last.Processing == expectedChoice, "DSP locked during stream");
 Assert(!preview.IsEnabled && !B("VoiceMode").IsEnabled && Find<Slider>("Gain").IsEnabled, "lock controls");
+Assert(Find<TextBlock>("Timing").Text!.Contains("/ 80 ms　再生待ち 65 ms"), "block budget and playback queue");
 Assert(agc.IsEnabled && io.Last.AutoLevel && Find<TextBlock>("AutoValue").Text!.Contains("dB"), "live correction");
 Shot("voice");
 agc.IsChecked = false;
@@ -100,6 +101,14 @@ Find<Slider>("Gain").Value = 125;
 Assert(io.Last.Levels().gain == 1.25f, "live gain");
 Click("Start");
 Until(() => preview.IsEnabled);
+var blocks = Find<ComboBox>("Block");
+foreach (var (index, ms) in new[] { (1, 40), (2, 160) })
+{
+    blocks.SelectedIndex = index;
+    Click("Preview");
+    Until(() => preview.IsEnabled);
+    Assert(io.Last is {Job: Job.Test, Isolate: true} && io.Last.BlockMs == ms, "VoxLock block selection");
+}
 var oldVoice = io.Last.Voice!;
 Click("Forget");
 Assert(!preview.IsEnabled && oldVoice.All(x=>x==0), "forget sample");
@@ -125,7 +134,7 @@ sealed class FakeAudio : IAudio
         if (r.Job == Job.Test) report(new("試聴中", "", TimeMs: 12));
         if (r.Job == Job.Stream)
         {
-            report(new("送信中", "Discord の入力デバイスに CABLE Output を選んでください。", .29f,.13f, 48.5,0,true,3.2f));
+            report(new("送信中", "Discord の入力デバイスに CABLE Output を選んでください。", .29f,.13f, 48.5,0,true,3.2f,65,r.Isolate ? r.BlockMs : 10));
             stop.WaitHandle.WaitOne();
         }
         return null;

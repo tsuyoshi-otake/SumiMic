@@ -13,7 +13,7 @@ public sealed class VoxLock : IFilter
 
     public VoxLock(string folder, float[] sample, int milliseconds = 80, int threads = 1, DspMode mode = DspMode.Auto)
     {
-        if (milliseconds is not (40 or 80)) throw new ArgumentOutOfRangeException(nameof(milliseconds));
+        if (milliseconds is not (40 or 80 or 160)) throw new ArgumentOutOfRangeException(nameof(milliseconds));
         var dsp = Dsp.Get(mode);
         _level = new OutputLevel(dsp);
         _low = new float[milliseconds * 16];
@@ -45,9 +45,9 @@ internal sealed unsafe class VoxStream : IDisposable
     private readonly int _length;
     private readonly Dsp _dsp;
     private readonly Network _net;
-    private readonly OrtValue[] _in, _out;
+    private readonly OrtIoBinding _initial;
+    private OrtIoBinding _current, _next;
     private readonly float[] _wav, _head, _frames, _firstFrames, _overlap = new float[Tail];
-    private readonly OrtValue _regularInput, _regularOutput;
     private static readonly string[] Names = ["wav", "enroll_n", "k", "v", "h", "c"];
     private static readonly string[] Results = ["frames", "h_out", "c_out"];
     private static readonly float[] Gain = Normalization();
@@ -71,7 +71,7 @@ internal sealed unsafe class VoxStream : IDisposable
 
     internal VoxStream(string folder, float[] voice, int length, int threads, Dsp dsp)
     {
-        if (voice.Length != 48000 || length is not (640 or 1280) || threads is < 1 or > 4)
+        if (voice.Length != 48000 || length is not (640 or 1280 or 2560) || threads is < 1 or > 4)
             throw new ArgumentException("VoxLock の声の見本またはブロック長が不正です。");
         _dsp = dsp;
         _length = length;
@@ -87,15 +87,20 @@ internal sealed unsafe class VoxStream : IDisposable
             var key = _net.Zeros(32, 2, 64, 298);
             var value = _net.Zeros(32, 2, 298, 64);
             using (var enroll = new Network(Path.Combine(folder, "enroll.onnx"), threads))
-                enroll.Run(["enroll"], [enroll.Bind(voice, 1, voice.Length)],
-                    ["enroll_n", "k", "v"], [profile, key, value]);
+                enroll.Run(enroll.Prepare(["enroll"], [enroll.Bind(voice, 1, voice.Length)],
+                    ["enroll_n", "k", "v"], [profile, key, value]));
 
-            _in = [_net.Bind(_head, 1, _head.Length), profile, key, value,
-                   _net.Zeros(6, 32, 256), _net.Zeros(6, 32, 256)];
-            _out = [_net.Bind(_firstFrames, 1, k - 1, 512),
-                    _net.Zeros(6, 32, 256), _net.Zeros(6, 32, 256)];
-            _regularInput = _net.Bind(_wav, 1, _wav.Length);
-            _regularOutput = _net.Bind(_frames, 1, k, 512);
+            var h0 = _net.Zeros(6, 32, 256);
+            var c0 = _net.Zeros(6, 32, 256);
+            var h1 = _net.Zeros(6, 32, 256);
+            var c1 = _net.Zeros(6, 32, 256);
+            var wav = _net.Bind(_wav, 1, _wav.Length);
+            var frames = _net.Bind(_frames, 1, k, 512);
+            // The shorter first input advances the state from 0 to 1.
+            _initial = _net.Prepare(Names, [_net.Bind(_head, 1, _head.Length), profile, key, value, h0, c0],
+                Results, [_net.Bind(_firstFrames, 1, k - 1, 512), h1, c1]);
+            _current = _net.Prepare(Names, [wav, profile, key, value, h1, c1], Results, [frames, h0, c0]);
+            _next = _net.Prepare(Names, [wav, profile, key, value, h0, c0], Results, [frames, h1, c1]);
         }
         catch { _net.Dispose(); throw; }
     }
@@ -109,12 +114,9 @@ internal sealed unsafe class VoxStream : IDisposable
             input.CopyTo(_head.AsSpan(256));
         }
         else input.CopyTo(_wav.AsSpan(Tail));
-        _net.Run(Names, _in, Results, _out);
+        _net.Run(_first ? _initial : _current);
+        if (!_first) (_current, _next) = (_next, _current);
         input[^Tail..].CopyTo(_wav);
-        _in[0] = _regularInput;
-        _out[0] = _regularOutput;
-        (_in[4], _out[1]) = (_out[1], _in[4]);
-        (_in[5], _out[2]) = (_out[2], _in[5]);
 
         float[] frames = _first ? _firstFrames : _frames;
         fixed (float* y = output, x = frames, o = _overlap, g = Gain)

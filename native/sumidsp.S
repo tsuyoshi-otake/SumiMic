@@ -309,6 +309,7 @@ ENTRY sm_mix
 
 #include "wide.inc"
 #include "levels.inc"
+#include "playout.inc"
 
 #ifndef _WIN32
 .section .note.GNU-stack,"",@progbits
