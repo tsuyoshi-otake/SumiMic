@@ -1,0 +1,77 @@
+name: Assemble SumiMic v0.6.0
+on:
+  push:
+    branches: [release/v0.6.0]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'tsuyoshi-otake/SumiMic'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6796dcb3a5cc429acdeea1e5cea64676f132e125
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install x64 NSIS 3.11 and Zig
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          for pkg in nsis_3.11-1_amd64.deb nsis-common_3.11-1_all.deb; do
+            curl --fail --location --retry 3 -o "$pkg" "https://deb.debian.org/debian/pool/main/n/nsis/$pkg"
+          done
+          echo '103a3284c1a5356efa0aba90fdfc391c3cde8e7df8726377cef0f98471584047  nsis-common_3.11-1_all.deb' | sha256sum -c
+          echo 'e6eb6ffb70f0df09e95dedb2d2cf55ad3c2679f7c2ae357d0c00cc4c83178690  nsis_3.11-1_amd64.deb' | sha256sum -c
+          dpkg-deb -x nsis_3.11-1_amd64.deb nsis
+          dpkg-deb -x nsis-common_3.11-1_all.deb nsis
+          echo "$RUNNER_TEMP/nsis/usr/bin" >> "$GITHUB_PATH"
+          echo "NSISDIR=$RUNNER_TEMP/nsis/usr/share/nsis" >> "$GITHUB_ENV"
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/python" -m pip install ziglang==0.14.1
+          echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
+      - name: Build and check the installer
+        run: |
+          set -euo pipefail
+          git archive --format=zip --prefix=SumiMic-0.6.0-source/ -o SumiMic-0.6.0-source.zip HEAD
+          python scripts/build.py
+          python scripts/setup.py
+          bash scripts/native.sh
+          bash scripts/test-win64.sh models --all
+          mv SumiMic-0.6.0-source.zip dist/
+          cd dist
+          sha256sum SumiMic-0.6.0-Setup-x64.exe SumiMic-0.6.0-source.zip >SumiMic-0.6.0-SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sumimic-v060
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            dist/SumiMic-0.6.0-Setup-x64.exe
+            dist/SumiMic-0.6.0-source.zip
+            dist/SumiMic-0.6.0-SHA256SUMS.txt
+  attach:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sumimic-v060
+      - name: Attach files to the matching draft without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api repos/tsuyoshi-otake/SumiMic/releases/502278664 | jq -e '.draft and .tag_name=="v0.6.0" and .target_commitish=="6796dcb3a5cc429acdeea1e5cea64676f132e125"'
+          sha256sum -c SumiMic-0.6.0-SHA256SUMS.txt
+          gh release upload v0.6.0 SumiMic-0.6.0-Setup-x64.exe SumiMic-0.6.0-source.zip SumiMic-0.6.0-SHA256SUMS.txt
