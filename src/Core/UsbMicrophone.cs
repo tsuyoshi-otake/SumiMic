@@ -4,17 +4,23 @@ using System.Text;
 namespace SumiMic.Core;
 
 // One high-speed USB Audio Class 1.0 capture interface. No playback endpoint.
-// 1209:000F is a non-unique pid.codes private test ID. Replace both IDs with
-// assigned ones for deployment outside a private test environment.
 internal sealed class UsbMicrophone
 {
-    internal const ushort Vid = 0x1209, Pid = 0x000F;
+    internal UsbIdentity Identity { get; }
     internal const string Serial = "SUMIMIC0001";
     internal const int BytesPerMs = 48 * sizeof(short);
-    private static ReadOnlySpan<byte> Device => [
-        18, 1, 0x00, 0x02, 0, 0, 0, 64, (byte)(Vid & 255), Vid >> 8, (byte)Pid, 0,
+    private readonly byte[] _device = [
+        18, 1, 0x00, 0x02, 0, 0, 0, 64, 0, 0, 0, 0,
         0x00, 0x01, 1, 2, 3, 1
     ];
+
+    internal UsbMicrophone(UsbIdentity identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        Identity = identity;
+        BinaryPrimitives.WriteUInt16LittleEndian(_device.AsSpan(8), identity.Vid);
+        BinaryPrimitives.WriteUInt16LittleEndian(_device.AsSpan(10), identity.Pid);
+    }
 
     // AC header + microphone terminal + master mute + USB streaming terminal.
     // AS alternate 0 is idle. Alternate 1 carries mono S16LE at 48 kHz.
@@ -44,9 +50,9 @@ internal sealed class UsbMicrophone
         return n;
     }
 
-    private static int Descriptor(int type, int index, Span<byte> dst)
+    private int Descriptor(int type, int index, Span<byte> dst)
     {
-        if (type == 1 && index == 0) return Copy(Device, dst);
+        if (type == 1 && index == 0) return Copy(_device, dst);
         if (type == 2 && index == 0) return Copy(Configuration, dst);
         if (type == 6 && index == 0) return Copy([10, 6, 0, 2, 0, 0, 0, 64, 1, 0], dst);
         if (type == 7 && index == 0)

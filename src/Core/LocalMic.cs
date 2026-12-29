@@ -25,8 +25,11 @@ internal sealed class LocalMic : IDisposable
     internal Exception? Error => _error;
     internal void SetSource(AudioPump? pump) => _pump = pump;
 
-    internal LocalMic()
+    internal UsbIdentity Identity => _device.Identity;
+
+    internal LocalMic(UsbIdentity identity)
     {
+        _device = new UsbMicrophone(identity);
         _listener.ExclusiveAddressUse = true;
         _listener.Start(1);
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -84,8 +87,8 @@ internal sealed class LocalMic : IDisposable
         WriteInt32BigEndian(reply[296..], 1); // bus
         WriteInt32BigEndian(reply[300..], 1); // device
         WriteInt32BigEndian(reply[304..], 3); // USB_SPEED_HIGH
-        WriteUInt16BigEndian(reply[308..], UsbMicrophone.Vid);
-        WriteUInt16BigEndian(reply[310..], UsbMicrophone.Pid);
+        WriteUInt16BigEndian(reply[308..], Identity.Vid);
+        WriteUInt16BigEndian(reply[310..], Identity.Pid);
         WriteUInt16BigEndian(reply[312..], 0x0100);
         reply[317] = 1; // current configuration
         reply[318] = 1; // number of configurations
@@ -101,7 +104,7 @@ internal sealed class LocalMic : IDisposable
     }
 
     private const int Header = 48, MaxPackets = 1024, Descriptor = 16;
-    private readonly UsbMicrophone _device = new();
+    private readonly UsbMicrophone _device;
     private readonly TransferSlot[] _pending = Enumerable.Range(0, 32).Select(_ => new TransferSlot()).ToArray();
     private int _count;
     private long _clock;

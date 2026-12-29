@@ -68,15 +68,31 @@ if (args is ["--memory", var folder, var mode])
     return;
 }
 Assert(UsbAudio.IsMic("マイク (SumiMic)") && !UsbAudio.IsMic("USB Mic"), "exclude SumiMic capture");
-Assert(UsbAudio.IsInstance(@"USB\VID_1209&PID_000F\SUMIMIC0001") &&
-    !UsbAudio.IsInstance(@"USB\VID_1209&PID_000F\anotherdevice"), "generic endpoint identification");
+// Deliberately non-default mock values exercise both bytes in both words.
+var mockId = UsbIdentity.Parse("ab12:cd34")!;
+Assert(UsbAudio.IsInstance(@"USB\VID_AB12&PID_CD34\SUMIMIC0001", mockId) &&
+    !UsbAudio.IsInstance(@"USB\VID_AB12&PID_CD34\anotherdevice", mockId) &&
+    !UsbAudio.IsInstance(@"USB\VID_AB12&PID_0034\SUMIMIC0001", mockId), "endpoint ID and serial");
+Assert(UsbAudio.Route(true, null).NeedsSetup && UsbAudio.Route(false, mockId).NeedsSetup,
+    "require both the driver and an explicit ID");
+var editor = new UsbIdEditor(io);
+void Press(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+editor.Vid.Text = "ab12";
+editor.Pid.Text = "GGGG";
+Press(editor.Save);
+Assert(io.Identity == null, "invalid ID not saved");
+editor.Pid.Text = "cd34";
+Press(editor.Save);
+Assert(io.Identity == mockId && editor.Pid.Text == "CD34", "save ID");
+Press(editor.Clear);
+Assert(io.Identity == null && editor.Vid.Text == "", "clear ID");
 var source = new WindowsAudio.PreviewSource([.25f, -.5f, .75f], Dsp.Get());
 var block = new byte[32];
 Assert(source.Read(block, 4, 16) == 16 && source.Read(block, 20, 12) == 8 && source.Read(block, 0, 8) == 0,
     "bounded preview read");
 Assert(MemoryMarshal.Cast<byte, float>(block.AsSpan()).SequenceEqual(
     (ReadOnlySpan<float>)[0,.25f,.25f,-.5f,-.5f,.75f,.75f,0]), "preview audio");
-using (var link = new LocalMic())
+using (var link = new LocalMic(mockId))
 {
     var cmd = UsbAudio.Command(link);
     Assert(!cmd.UseShellExecute && cmd.ArgumentList.SequenceEqual(new[] {"--tcp-port",link.Port.ToString(),
@@ -105,6 +121,10 @@ Until(() => preview.IsEnabled);
 Assert(Find<TextBlock>("Message").Text!.Contains("CPU"), "slow preview advice");
 Assert(io.Last is {Job: Job.Test, AutoLevel: true, OutputId: null, InputId: "mic", Isolate: false}, "offline preview");
 io.Installed = true;
+Click("Refresh");
+Until(() => preview.IsEnabled);
+Assert(start.Content?.ToString() == "仮想マイクの準備", "missing ID must not start a device");
+io.SetIdentity(mockId);
 Click("Refresh");
 Until(() => preview.IsEnabled);
 var routes = Find<ComboBox>("Cable");
@@ -162,9 +182,11 @@ Console.WriteLine("UI DSP selection, automatic levels, routing, offline preview,
 sealed class FakeAudio : IAudio
 {
     public bool Cable, Installed;
+    public UsbIdentity? Identity { get; private set; }
+    public void SetIdentity(UsbIdentity? identity) => Identity = identity;
     public Request? Last;
     public Endpoints List() => new([new("webcam", "Webcam"), new("mic","マイク (USB Audio Device)")],
-        [new Device(UsbAudio.Id, Installed ? "SumiMic 仮想マイク（USBip）" : "SumiMic 仮想マイク（USBip 初回設定）", !Installed),
+        [UsbAudio.Route(Installed, Identity),
             ..(Cable ? new Device[] {new("vb","CABLE Input (VB-Audio Virtual Cable)")} : [])], "mic");
     public float[]? Run(Request r, Action<Update> report, CancellationToken stop)
     {

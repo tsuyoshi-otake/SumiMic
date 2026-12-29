@@ -131,7 +131,7 @@ public sealed partial class MainWindow : Window
         string dest = route?.Id == UsbAudio.Id ? "SumiMic" : (route?.Name.Split('(')[0].Trim() ?? "")
             .Replace(" Input", " Output", StringComparison.OrdinalIgnoreCase);
         if (route?.Id != UsbAudio.Id && !dest.Contains("Output", StringComparison.OrdinalIgnoreCase)) dest = "CABLE Output";
-        DiscordHint.Text = setup ? "仮想マイクの準備から USBip を追加できます。"
+        DiscordHint.Text = setup ? "「仮想マイクの準備」で USBip と USB ID を設定します。"
             : $"Discord / Teams のマイク　→　{dest}";
     }
 
@@ -299,6 +299,11 @@ public sealed partial class MainWindow : Window
         }
         Line("SumiMic 仮想マイク（試験版）", true);
         Line("Windows 10（1903 以降）と 11 の x64 用です。VB-CABLE は不要です。セットアップで仮想マイクも選んだ場合は、再起動の案内を確認してください。");
+        Line("仮想マイクの USB ID", true);
+        Line("セットアップで指定した値を使います。変更するときは、使用権のある VID と PID を半角の16進数で各4桁入力してください。共有の試験用 ID は個人テスト専用です。ほかの機器との重複に注意してください。");
+        var editor = new UsbIdEditor(_audio);
+        stack.Children.Add(editor);
+        Link("USB ID の設定と利用条件 ↗", "https://github.com/tsuyoshi-otake/SumiMic#usb-id");
         if (!UsbAudio.Installed)
         {
             Line("付属の USBip 0.9.8.1 の仮想 USB ドライバー、接続ツールと Visual C++ ランタイムを追加します。管理者の承認が必要です。先に復元ポイントを作成し、会社の PC では管理者の許可を確認してください。");
@@ -317,7 +322,7 @@ public sealed partial class MainWindow : Window
             stack.Children.Add(result);
         }
         Link("USBip 公式リリースと注意事項 ↗", DriverSetup.Release);
-        Line("出力先で SumiMic を選び、先に「送信を開始」を押します。Windows にマイクが現れたら、下の設定で SumiMic を選びます。スピーカーはヘッドホンのままにします。");
+        Line("USB ID の変更後はこの画面を閉じてください。出力先で SumiMic を選び、先に「送信を開始」を押します。Windows にマイクが現れたら、下の設定で SumiMic を選びます。スピーカーはヘッドホンのままにします。");
         Line("Discord と Teams の設定", true);
         Line("Discord　ユーザー設定 → 音声・ビデオ → 入力デバイス");
         Line("Teams　設定 → デバイス → マイク。会議中はマイク横のメニューでも選べます。");

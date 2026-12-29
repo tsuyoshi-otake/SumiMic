@@ -9,6 +9,13 @@ CRCCheck force
 !include "nsDialogs.nsh"
 !include "WinVer.nsh"
 !include "payload.nsh"
+!include "StrFunc.nsh"
+${StrLoc}
+${StrCase}
+!define SETTINGS "Software\SumiMic"
+; Configuration suggestion for private tests only. Never set an ID in silent mode.
+!define TEST_VID "1209"
+!define TEST_PID "000F"
 
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\SumiMic"
 !define MUI_ICON "App.ico"
@@ -31,7 +38,14 @@ Var Summary
 Var StatusCode
 Var Bold
 Var Launch
+Var UsbVid
+Var UsbPid
+Var VidEdit
+Var PidEdit
+Var TestConsent
+Var ValidId
 Page custom SelectMode ModeSelected
+Page custom ConfigureId IdSelected
 !insertmacro MUI_PAGE_INSTFILES
 Page custom FinishDisplay FinishLeave
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "SumiMic 本体と付属ファイルをこのユーザーから削除します。USBip は他のアプリでも使えるため残ります。不要な場合は Windows の「インストールされているアプリ」から別途削除できます。"
@@ -65,6 +79,19 @@ Function .onInit
     Abort
   ${EndIf}
   !insertmacro CheckClosed
+  ReadRegStr $0 HKCU "${SETTINGS}" "UsbId"
+  StrLen $1 $0
+  StrCpy $2 $0 1 4
+  StrCpy $UsbVid $0 4
+  StrCpy $UsbPid $0 4 5
+  ${If} $1 == 9
+  ${AndIf} $2 == ":"
+    Call ValidateId
+  ${EndIf}
+  ${If} $ValidId != 1
+    StrCpy $UsbVid "${TEST_VID}"
+    StrCpy $UsbPid "${TEST_PID}"
+  ${EndIf}
   CreateFont $Bold "$(^Font)" "$(^FontSize)" 700
 FunctionEnd
 
@@ -75,40 +102,136 @@ Function SelectMode
   ${If} $0 == error
     Abort
   ${EndIf}
+  ${NSD_CreateRadioButton} 0 0 100% 14u "SumiMic と仮想マイクを設定する（USBip・Teams / Discord 用）"
+  Pop $Radio
+  SendMessage $Radio ${WM_SETFONT} $Bold 1
   ${If} ${FileExists} "$PROGRAMFILES64\USBip\usbip.exe"
-    StrCpy $Mode "existing"
-    ${NSD_CreateLabel} 0 4u 100% 32u "USBip が見つかりました。既存のドライバーは変更せず、SumiMic 本体をこのユーザー用にインストールします。"
-    Pop $0
-    ${NSD_CreateLabel} 0 44u 100% 32u "送信を開始してから Teams / Discord のマイクに SumiMic を選びます。"
+    ${NSD_CreateLabel} 11u 16u 96% 34u "既存の USBip を使用します。次の画面で仮想マイクの USB ID を設定します。"
     Pop $0
   ${Else}
-    ${NSD_CreateRadioButton} 0 0 100% 14u "SumiMic と仮想マイクを追加する（USBip・Teams / Discord 用）"
-    Pop $Radio
-    SendMessage $Radio ${WM_SETFONT} $Bold 1
-    ${NSD_CreateLabel} 11u 16u 96% 34u "USBip 0.9.8.1 と Visual C++ ランタイムを追加します。管理者の承認時に発行元 Cloudyne Systems (Scheibling Consulting AB) を確認してください。"
-    Pop $0
-    ${NSD_CreateRadioButton} 0 53u 100% 14u "SumiMic 本体のみ（試聴・導入済みの VB-CABLE 用）"
-    Pop $0
-    SendMessage $0 ${WM_SETFONT} $Bold 1
-    ${NSD_Check} $0
-    ${NSD_CreateLabel} 11u 69u 96% 18u "管理者権限は不要です。後から仮想マイクを追加できます。"
+    ${NSD_CreateLabel} 11u 16u 96% 34u "次の画面で USB ID を設定します。USBip と Visual C++ ランタイムの導入時は管理者の承認と発行元 Cloudyne Systems (Scheibling Consulting AB) を確認してください。"
     Pop $0
     ${NSD_CreateLabel} 0 90u 100% 38u "USBip の導入中は USB 3.0 ハブが再起動し、機器が一時的に切れます。先に転送・通話・録音を終え、復元ポイントを作成してください。Windows の自動再起動は行いません。"
     Pop $0
     SetCtlColors $0 884700 transparent
   ${EndIf}
+  ${NSD_CreateRadioButton} 0 53u 100% 14u "SumiMic 本体のみ（試聴・導入済みの VB-CABLE 用）"
+  Pop $0
+  SendMessage $0 ${WM_SETFONT} $Bold 1
+  ${If} $Mode == "app"
+    ${NSD_Check} $0
+  ${Else}
+    ${NSD_Check} $Radio
+  ${EndIf}
+  ${NSD_CreateLabel} 11u 69u 96% 18u "管理者権限は不要です。後から仮想マイクを追加できます。"
+  Pop $0
   ${NSD_CreateLabel} 0 130u 100% 11u "インストール先　$INSTDIR"
   Pop $0
   nsDialogs::Show
 FunctionEnd
 
 Function ModeSelected
-  ${If} $Mode != "existing"
-    ${NSD_GetState} $Radio $0
-    ${If} $0 == ${BST_CHECKED}
-      StrCpy $Mode "mic"
-    ${Else}
-      StrCpy $Mode "app"
+  ${NSD_GetState} $Radio $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $Mode "mic"
+  ${Else}
+    StrCpy $Mode "app"
+  ${EndIf}
+FunctionEnd
+
+; Use the same strict, four-digit hex format as UsbIdentity.Parse.
+Function ValidateId
+  StrCpy $ValidId 0
+  StrLen $0 $UsbVid
+  StrLen $1 $UsbPid
+  ${If} $0 != 4
+  ${OrIf} $1 != 4
+  ${OrIf} $UsbVid == "0000"
+  ${OrIf} $UsbVid == "FFFF"
+    Return
+  ${EndIf}
+  StrCpy $0 "$UsbVid$UsbPid"
+  StrCpy $1 0
+  ${DoWhile} $1 < 8
+    StrCpy $2 $0 1 $1
+    ${StrLoc} $3 "0123456789ABCDEFabcdef" $2 ">"
+    StrCmp $3 "" invalidId
+    IntOp $1 $1 + 1
+  ${Loop}
+  ${StrCase} $UsbVid "$UsbVid" "U"
+  ${StrCase} $UsbPid "$UsbPid" "U"
+  StrCpy $ValidId 1
+  invalidId:
+FunctionEnd
+
+Function ConfigureId
+  ${If} $Mode == "app"
+    Abort
+  ${EndIf}
+  !insertmacro MUI_HEADER_TEXT "仮想マイクの USB ID" "このユーザー用に保存します。再インストール時は前回の値を表示します。"
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    SetErrorLevel 1603
+    Quit
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 17u "VID と PID をそれぞれ 4 桁の 16 進数で指定してください。"
+  Pop $0
+  ${NSD_CreateLabel} 0 22u 42% 13u "ベンダー ID（VID）"
+  Pop $0
+  ${NSD_CreateText} 0 37u 43% 15u "$UsbVid"
+  Pop $VidEdit
+  ${NSD_CreateLabel} 50% 22u 46% 13u "製品 ID（PID）"
+  Pop $0
+  ${NSD_CreateText} 50% 37u 43% 15u "$UsbPid"
+  Pop $PidEdit
+  ${NSD_CreateLabel} 0 62u 100% 38u "初期値 ${TEST_VID}:${TEST_PID} は pid.codes の個人テスト専用の共有 ID です。他の機器と重複する可能性があります。配布・販売用には使用できません。"
+  Pop $0
+  SetCtlColors $0 884700 transparent
+  ${NSD_CreateCheckbox} 0 107u 100% 15u "共有 ID をこの PC での個人テストに限って使います"
+  Pop $TestConsent
+  ${NSD_CreateLabel} 0 128u 100% 13u "別の ID には、使用権のある値を入力してください。"
+  Pop $0
+  ${NSD_OnChange} $VidEdit OnIdEdit
+  ${NSD_OnChange} $PidEdit OnIdEdit
+  Call RefreshConsent
+  nsDialogs::Show
+FunctionEnd
+
+Function OnIdEdit
+  Pop $0
+  Call RefreshConsent
+FunctionEnd
+
+Function RefreshConsent
+  ${NSD_GetText} $VidEdit $UsbVid
+  ${NSD_GetText} $PidEdit $UsbPid
+  ${NSD_Uncheck} $TestConsent
+  ${If} $UsbVid == "${TEST_VID}"
+  ${AndIf} $UsbPid == "${TEST_PID}"
+    EnableWindow $TestConsent 1
+  ${Else}
+    EnableWindow $TestConsent 0
+  ${EndIf}
+FunctionEnd
+
+Function IdSelected
+  ${If} $Mode == "app"
+    Return
+  ${EndIf}
+  ${NSD_GetText} $VidEdit $UsbVid
+  ${NSD_GetText} $PidEdit $UsbPid
+  Call ValidateId
+  ${If} $ValidId != 1
+    MessageBox MB_ICONEXCLAMATION|MB_OK "各欄には半角の 0～9、A～F を4桁入力してください。VID の 0000 と FFFF は使用できません。"
+    Abort
+  ${EndIf}
+  ${If} $UsbVid == "${TEST_VID}"
+  ${AndIf} $UsbPid == "${TEST_PID}"
+    ${NSD_GetState} $TestConsent $0
+    ${If} $0 != ${BST_CHECKED}
+      MessageBox MB_ICONEXCLAMATION|MB_OK "共有 ID を使う場合は個人テスト用のチェックを入れてください。"
+      Abort
     ${EndIf}
   ${EndIf}
 FunctionEnd
@@ -128,6 +251,18 @@ Section "SumiMic"
   WriteRegDWORD HKCU "${ARP}" "NoModify" 1
   WriteRegDWORD HKCU "${ARP}" "NoRepair" 1
 
+  ${If} $Mode == "mic"
+    ClearErrors
+    WriteRegStr HKCU "${SETTINGS}" "UsbId" "$UsbVid:$UsbPid"
+    ${If} ${Errors}
+      MessageBox MB_ICONEXCLAMATION|MB_OK "USB ID を保存できませんでした。SumiMic の「接続手順」から設定してください。"
+      SetErrorLevel 1603
+      Abort
+    ${EndIf}
+    ${If} ${FileExists} "$PROGRAMFILES64\USBip\usbip.exe"
+      StrCpy $Mode "existing"
+    ${EndIf}
+  ${EndIf}
   StrCpy $StatusCode 0
   ${If} $Mode == "app"
     StrCpy $Summary "本体のみを導入しました。スタートメニューから SumiMic を開き、「4秒録音して試聴」で音声を確認できます。仮想マイクは後から追加できます。"
@@ -202,6 +337,8 @@ FunctionEnd
 Section "Uninstall"
   ; Never remove a shared USB driver or recurse through user-added files.
   !insertmacro UninstallPayload
+  DeleteRegValue HKCU "${SETTINGS}" "UsbId"
+  DeleteRegKey /ifempty HKCU "${SETTINGS}"
   Delete "$SMPROGRAMS\SumiMic.lnk"
   DeleteRegKey HKCU "${ARP}"
   Delete "$INSTDIR\Uninstall.exe"

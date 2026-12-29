@@ -36,6 +36,8 @@ static class UsbChecks
         if (match)
         {
             s.ReadExactly(buf.AsSpan(8));
+            Check(ReadUInt16BigEndian(buf.AsSpan(308)) == mic.Identity.Vid &&
+                ReadUInt16BigEndian(buf.AsSpan(310)) == mic.Identity.Pid, "configured import ID");
             Check(ReadInt32BigEndian(buf.AsSpan(304)) == 3 && buf[319] == 2, "import full device");
         }
         return peer;
@@ -43,12 +45,18 @@ static class UsbChecks
 
     public static void Run()
     {
-        using (var wrong = new LocalMic())
+        foreach (var invalid in new string?[] { null, "", "1:2", "0000:0001", "FFFF:1234", "ab01:12x3",
+                    "abcd:12345", "abcd 1234", "abcd:123 ", "abcd:123\0", "0123:0x05" })
+            Check(UsbIdentity.Parse(invalid) == null, "reject malformed ID");
+        // High bytes on both words catch truncation in either byte order. Mock host only.
+        var identity = UsbIdentity.Parse("aB12:cD34")!;
+        Check(identity.ToString() == "AB12:CD34", "normalize ID");
+        using (var wrong = new LocalMic(identity))
         using (var rejected = Connect(wrong, false))
             Check(!wrong.Connected, "reject other buses");
 
         using var pump = new AudioPump(new Half(), 1, 1, onDemand: true);
-        using var mic = new LocalMic();
+        using var mic = new LocalMic(identity);
         using var client = Connect(mic, true);
         var s = client.GetStream();
         int seq = 0;
@@ -117,7 +125,9 @@ static class UsbChecks
                     "iso offsets and length");
         }
         Check(Control(128,6,0x100,0,8).Length == 8, "short descriptor");
-        Check(Control(128,6,0x100,0,18)[7] == 64, "device descriptor");
+        var device = Control(128,6,0x100,0,18);
+        Check(device[7] == 64 && ReadUInt16LittleEndian(device.AsSpan(8)) == 0xAB12 &&
+              ReadUInt16LittleEndian(device.AsSpan(10)) == 0xCD34, "configured device descriptor");
         var config = Control(128,6,0x200,0,255);
         Check(config.Length == ReadUInt16LittleEndian(config.AsSpan(2)) && config[4] == 2, "configuration");
         int endpoints = 0;

@@ -40,8 +40,10 @@ USBip-win2 0.9.8.1, Copyright 2021-2026 Vadym Hrynchyshyn (BSD 2-Clause)
 https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1
 The unmodified x64 installer is bundled in driver/. See USBip-win2.txt.
 SHA-256 38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a
-The SumiMic USB device uses private test identifiers 1209:000F.
-https://pid.codes/1209/000F/ — replace these with assigned identifiers before redistribution.
+The installer offers 1209:000F only for a user's private local tests.
+The ID is shared, not unique. Never distribute or sell devices using it.
+For other uses configure identifiers you are authorized to use.
+https://pid.codes/1209/000F/
 
 VB-CABLE is an optional virtual audio driver by VB-Audio Software.
 VB-CABLE, Discord and Microsoft Teams are not included. SumiMic is an independent project.

@@ -21,6 +21,8 @@ internal record Update(string Status, string Text, float Input = 0, float Output
     int QueuedMs = 0, int BudgetMs = 0);
 internal interface IAudio
 {
+    UsbIdentity? Identity { get; }
+    void SetIdentity(UsbIdentity? identity);
     Endpoints List();
     float[]? Run(Request request, Action<Update> report, CancellationToken stop);
 }
@@ -28,16 +30,29 @@ internal interface IAudio
 internal sealed class WindowsAudio : IAudio, IDisposable
 {
     private LocalMic? _local;
+    public UsbIdentity? Identity { get; private set; } = UsbAudio.ReadIdentity();
+
+    // The settings dialog is available only while idle. Disconnect the old
+    // silent endpoint so it cannot be reused with a different identity.
+    public void SetIdentity(UsbIdentity? identity)
+    {
+        UsbAudio.SaveIdentity(identity);
+        if (identity != Identity) Interlocked.Exchange(ref _local, null)?.Dispose();
+        Identity = identity;
+    }
+
     public void Dispose() => Interlocked.Exchange(ref _local, null)?.Dispose();
 
     // Retain the recording endpoint between calls, but only connect a pump
     // during a send. Otherwise the endpoint returns digital silence.
     private (LocalMic, string) OpenMic(MMDeviceEnumerator manager, Action<Update> report, CancellationToken stop)
     {
-        if (_local is { Connected: true } active && UsbAudio.Find(manager) is string found) return (active, found);
+        var identity = Identity ?? throw new InvalidOperationException("接続手順で USB ID を設定してください。");
+        if (_local is { Connected: true } active && active.Identity == identity &&
+            UsbAudio.Find(manager, identity) is string found) return (active, found);
         _local?.Dispose();
         _local = null;
-        var next = new LocalMic();
+        var next = new LocalMic(identity);
         try
         {
             string name = UsbAudio.Attach(next, manager, report, stop);
@@ -64,7 +79,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
         string? preferred = null;
         foreach (var d in manager.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
         {
-            using (d) if (!Cable(d) && !UsbAudio.IsMic(d)) inputs.Add(new(d.ID, d.FriendlyName));
+            using (d) if (!Cable(d) && !UsbAudio.IsMic(d, Identity)) inputs.Add(new(d.ID, d.FriendlyName));
         }
         foreach (var d in manager.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
         {
@@ -76,9 +91,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
             preferred = mic.ID;
         }
         catch (COMException) { /* No communications endpoint. */ }
-        bool installed = UsbAudio.Installed;
-        var local = new Device(UsbAudio.Id, installed ? "SumiMic 仮想マイク（USBip）"
-            : "SumiMic 仮想マイク（USBip 初回設定）", !installed);
+        var local = UsbAudio.Route(UsbAudio.Installed, Identity);
         return new(inputs.ToArray(), [local, ..outputs.OrderByDescending(d =>
             d.Name.StartsWith("CABLE Input", StringComparison.OrdinalIgnoreCase))], preferred);
     }
@@ -96,7 +109,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
     {
         using var manager = new MMDeviceEnumerator();
         using var mic = manager.GetDevice(r.InputId);
-        if (mic.DataFlow != DataFlow.Capture || Cable(mic) || UsbAudio.IsMic(mic))
+        if (mic.DataFlow != DataFlow.Capture || Cable(mic) || UsbAudio.IsMic(mic, Identity))
             throw new InvalidOperationException("入力には実際のマイクを選択してください。");
         stop.ThrowIfCancellationRequested();
         if (r.Job == Job.Enroll)

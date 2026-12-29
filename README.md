@@ -4,26 +4,35 @@
 
 SumiMic は Microsoft Teams や Discord で使える Windows x64 向けの仮想マイクアプリ（試作版）です。打鍵音や空調音が気になるときは「環境音を抑える」、周囲の人の話し声が入るときは「自分の声だけを残す」を選びます。音声は端末内で処理します。NVIDIA 製 GPU や RTX Voice は不要です。
 
-**このリポジトリではソースコードを公開しています。** [ビルド手順](#ソースから-windows-x64-版をビルドする) に沿ってポータブル版とセットアップを作成できます。学習済みモデルと [USBip-win2](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) はビルド時に取得し、SHA-256 を照合します。
+**[Windows x64 インストーラーをダウンロード](https://github.com/tsuyoshi-otake/SumiMic/releases/download/v0.6.0/SumiMic-0.6.0-Setup-x64.exe)**　[リリースノートと SHA-256](https://github.com/tsuyoshi-otake/SumiMic/releases/tag/v0.6.0)
 
-仮想マイクは Windows の USB Audio と USBip-win2 を使います。VB-CABLE は不要です。仮想 USB の識別子は[個人試験用](https://pid.codes/1209/000F/)のため、ビルド済み EXE・ZIP の一般配布は行っていません。Windows 実機での認識と実際の通話は未確認です。[検証の範囲](VERIFICATION.md) を確認してください。
+Windows の USB Audio と同梱の [USBip-win2](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) で仮想マイクを構成できます。VB-CABLE は不要です。初期候補の [USB ID](#usb-id) は個人テスト専用です。Windows 実機での認識と実際の通話は未確認です。[検証の範囲](VERIFICATION.md) を確認してください。
 
 ![模擬マイクと SumiMic 仮想マイクを選択した画面](docs/SumiMic.png)
 
-## ビルド後のセットアップ
+## インストール
 
 [セットアップの選択画面](docs/SumiMic-setup.png)
 
 **SumiMic-0.6.0-Setup-x64.exe の1本で、本体と仮想マイクを導入できます。** .NET、音声処理ライブラリ、両モデル、USBip の公式インストーラーを同梱しています。SumiMic 本体と統合セットアップは未署名です。入手元と SHA-256 を確認してください。
 
 1. USBip の開発元は [復元ポイントの事前作成](https://github.com/vadimgrn/usbip-win2/blob/v.0.9.8.1/README.md#install-usbip) を推奨しています。**導入中は USB 3.0 ハブが再起動して接続機器が一時的に切れます。** ファイル転送、通話、録音を終了し、管理対象 PC では組織の許可を確認してください。
-2. 初期選択は本体のみです。初めて通話に使う場合は「SumiMic と仮想マイクを追加する」を選んで「インストール」を押します。SumiMic は現在のユーザー用に `%LOCALAPPDATA%\Programs\SumiMic` に入ります。
-3. USBip が未導入の場合は、管理者承認の画面で発行元 Cloudyne Systems (Scheibling Consulting AB) を確認してください。公式の USBip クライアント、仮想 USB ドライバー、Visual C++ ランタイムを導入します。Windows は自動で再起動しません。再起動の案内が出た場合は作業を保存して再起動します。
-4. スタートメニューから SumiMic を開きます。物理マイクを選び、ヘッドホンで「4秒録音して試聴」を試してください。
+2. 初期選択は本体のみです。USBip を使う場合は「SumiMic と仮想マイクを設定する」を選んで「次へ」を押します。SumiMic は現在のユーザー用に `%LOCALAPPDATA%\Programs\SumiMic` に入ります。
+3. [USB ID](#usb-id) を確認して「インストール」を押します。個人テストで初期候補を使う場合は、画面の確認欄にチェックを入れます。
+4. USBip が未導入の場合は、管理者承認の画面で発行元 Cloudyne Systems (Scheibling Consulting AB) を確認してください。公式の USBip クライアント、仮想 USB ドライバー、Visual C++ ランタイムを導入します。Windows は自動で再起動しません。再起動の案内が出た場合は作業を保存して再起動します。
+5. スタートメニューから SumiMic を開きます。物理マイクを選び、ヘッドホンで「4秒録音して試聴」を試してください。
 
 「SumiMic 本体のみ」なら管理者権限は不要です。後から「仮想マイクの準備」→「仮想マイクを追加する（USBip）」で追加できます。ポータブル ZIP 版でもこの方法が使えます。既存の USBip の置き換えは行いません。標準の場所 `C:\Program Files\USBip\usbip.exe` にあるクライアントを利用します。
 
 本体を削除するには Windows の「設定」→「アプリ」から SumiMic をアンインストールします。共用の USBip は残ります。他に使っていなければ同じ画面から USBip も削除できます。
+
+## USB ID
+
+[USB ID の設定画面](docs/SumiMic-usb-id.png)
+
+- VID（ベンダー ID）と PID（製品 ID）を、それぞれ半角の16進数で4桁ずつ指定します。初回は VID に `1209`、PID に `000F` が表示されます。保存済みの場合は前回の値が優先されます。
+- [pid.codes の共有 ID 1209:000F](https://pid.codes/1209/000F/) は**個人テスト専用**です。ほかの機器と重複する場合があります。同じ ID の機器と併用しないでください。この ID を割り当てた機器は配布・販売できません。ほかの用途では使用権のある ID を設定してください。
+- SumiMic の「接続手順」から変更・消去できます。送信を停止してから設定を保存し、画面を閉じてください。設定は現在の Windows ユーザーに保存されます。ID が未設定でも、声の登録・試聴・既存の VB-CABLE への送信は利用できます。
 
 ## Teams と Discord で使う手順
 
@@ -39,8 +48,6 @@ SumiMic は Microsoft Teams や Discord で使える Windows x64 向けの仮想
 「送信を停止」すると物理マイクと推論処理を解放し、仮想マイクは無音で残ります。終了や切断で仮想マイクが消えると、通話アプリが別のマイクを選ぶ場合があります。**終了前に通話をミュートし、再接続後は入力先を確認してください。**
 
 VB-CABLE を導入済みなら、USBip を導入せずに出力先を CABLE Input、通話アプリのマイクを CABLE Output にできます。トラブル時の手順と削除方法は [START.txt](START.txt) にあります。
-
-仮想 USB デバイスの VID/PID は [pid.codes の私的試験用 ID 1209:000F](https://pid.codes/1209/000F/) です。識別子の重複に注意し、この設定のまま配布や販売をしないでください。外部への提供には専用 ID の取得と置き換えが必要です。
 
 ## 追加ドライバーを入れられない場合
 
