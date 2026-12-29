@@ -1,100 +1,26 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="SumiMic.MainWindow" Width="642" Height="792"
+        x:Class="SumiMic.MainWindow" Width="668" Height="845"
         MinHeight="480" MinWidth="535" Title="SumiMic"
-        WindowStartupLocation="CenterScreen" Background="#F4F6FA"
-        Foreground="#182A41" FontSize="14" Icon="/App.ico">
-  <Window.Styles>
-    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="#57677F"/><Setter Property="FontSize" Value="12"/></Style>
-    <Style Selector="TextBlock.heading"><Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
-    <Style Selector="Border.card">
-      <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#DDE4EE"/>
-      <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="14"/>
-      <Setter Property="Padding" Value="18,14"/>
-    </Style>
-    <Style Selector="ComboBox">
-      <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="Height" Value="38"/>
-      <Setter Property="CornerRadius" Value="7"/><Setter Property="Background" Value="#F8FAFC"/>
-      <Setter Property="BorderBrush" Value="#CBD5E1"/><Setter Property="FontSize" Value="13"/>
-    </Style>
-    <Style Selector="Button">
-      <Setter Property="Foreground" Value="#21344F"/><Setter Property="Background" Value="#FFFFFF"/>
-      <Setter Property="BorderBrush" Value="#CCD6E3"/><Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="8"/><Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/>
-      <Setter Property="MinHeight" Value="34"/><Setter Property="Padding" Value="12,5"/>
-    </Style>
-    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#EDF3FF"/><Setter Property="BorderBrush" Value="#7595DB"/>
-      <Setter Property="Foreground" Value="#224BC1"/>
-    </Style>
-    <Style Selector="Button.mode">
-      <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-      <Setter Property="Height" Value="70"/><Setter Property="Padding" Value="13,8"/><Setter Property="CornerRadius" Value="10"/>
-    </Style>
-    <Style Selector="Button.chosen"><Setter Property="BorderBrush" Value="#3158D4"/>
-      <Setter Property="Background" Value="#EDF2FF"/><Setter Property="Foreground" Value="#214BC4"/>
-    </Style>
-    <Style Selector="Button.link">
-      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/>
-      <Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="#2751C5"/>
-      <Setter Property="Padding" Value="4,2"/><Setter Property="MinHeight" Value="26"/>
-    </Style>
-    <Style Selector="Button.primary">
-      <Setter Property="Background" Value="#2852CD"/><Setter Property="Foreground" Value="White"/>
-      <Setter Property="FontSize" Value="16"/><Setter Property="BorderThickness" Value="0"/>
-    </Style>
-    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#1D41AE"/><Setter Property="Foreground" Value="White"/>
-    </Style>
-    <Style Selector="Button.primary.stopping"><Setter Property="Background" Value="#B93243"/></Style>
-    <Style Selector="Button.primary.stopping:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#9B2433"/>
-    </Style>
-    <Style Selector="ProgressBar">
-      <Setter Property="MinHeight" Value="0"/><Setter Property="Height" Value="8"/>
-      <Setter Property="Background" Value="#394F69"/><Setter Property="CornerRadius" Value="4"/>
-    </Style>
-    <Style Selector="Slider">
-      <Setter Property="Height" Value="44"/><Setter Property="Margin" Value="0,-7"/>
-    </Style>
-    <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#F1F4F8"/><Setter Property="BorderBrush" Value="#E2E8F0"/>
-      <Setter Property="Foreground" Value="#6A798C"/>
-    </Style>
-    <Style Selector="Button.chosen:disabled /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#EDF2FF"/><Setter Property="BorderBrush" Value="#A7BDF1"/>
-      <Setter Property="Foreground" Value="#224BC1"/>
-    </Style>
-    <Style Selector="Button.link:disabled /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/>
-    </Style>
-    <Style Selector="ComboBox:disabled /template/ Border#Background">
-      <Setter Property="Background" Value="#F4F6FA"/><Setter Property="BorderBrush" Value="#DCE3EC"/>
-    </Style>
-    <Style Selector="ComboBox:disabled /template/ ContentControl#ContentPresenter"><Setter Property="Foreground" Value="#57677F"/></Style>
-    <Style Selector="ComboBox:disabled /template/ TextBlock#PlaceholderTextBlock">
-      <Setter Property="Foreground" Value="#57677F"/>
-    </Style>
-  </Window.Styles>
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Canvas}"
+        Foreground="{DynamicResource Ink}" FontSize="14" Icon="/App.ico">
   <Grid RowDefinitions="Auto,*,Auto">
-    <Grid Margin="22,16,22,12" ColumnDefinitions="Auto,*,Auto,Auto">
-      <Image Source="/Logo.png" Width="36" Height="36" RenderOptions.BitmapInterpolationMode="HighQuality"/>
-      <TextBlock Grid.Column="1" Margin="10,0" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" Text="SumiMic"/>
-      <Grid Grid.Column="2" Margin="0,0,12,0" VerticalAlignment="Center">
-        <ComboBox x:Name="SimdPicker" Width="176" Height="34" FontSize="12" AutomationProperties.Name="音声処理の命令セット"
-                  ToolTip.Tip="音声の変換・合成に使う命令セットです。自動では利用できる最大幅を選びます。AI 推論は別に最適化されます。"/>
+    <StackPanel Margin="22,15,22,12" Spacing="8">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+        <Image Source="/Logo.png" Width="36" Height="36" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+        <TextBlock Grid.Column="1" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" Text="SumiMic"/>
+        <ComboBox x:Name="SimdPicker" Grid.Column="2" Width="158" Height="34" FontSize="12" AutomationProperties.Name="音声処理の命令セット"
+                  ToolTip.Tip="自動では利用できる最大幅の命令セットを選びます。"/>
+        <Button x:Name="UpdateNow" Grid.Column="3" Content="アップデート" FontSize="13" Padding="10,4"/>
+        <Button x:Name="Preferences" Grid.Column="4" Content="設定" FontSize="13"/>
       </Grid>
-      <Border Grid.Column="3" Background="#E2F3EC" Padding="10,5" CornerRadius="14" VerticalAlignment="Center">
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <PathIcon Width="13" Height="14" Foreground="#15725B" Data="M3 9H5V7A7 7 0 0 1 19 7V9H21V23H3Z M8 9H16V7A4 4 0 0 0 8 7Z"/>
-          <TextBlock Foreground="#12604C" FontSize="12" Text="端末内で処理"/>
-        </StackPanel>
+      <Border x:Name="NoticeBox" IsVisible="False" Padding="12,8" CornerRadius="8" Background="{DynamicResource InfoBg}">
+        <TextBlock x:Name="Notice" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource InfoInk}"/>
       </Border>
-    </Grid>
+    </StackPanel>
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="22,0,22,6" Spacing="12">
-        <Border Background="#182C43" CornerRadius="14" Padding="18,15">
+        <Border Background="{DynamicResource MeterCard}" CornerRadius="14" Padding="18,15">
           <StackPanel Spacing="11">
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Ellipse x:Name="Dot" Fill="#A3B5CC" Width="9" Height="9"/>
@@ -128,33 +54,37 @@
         </Border>
         <Border Classes="card">
           <StackPanel Spacing="10">
-            <TextBlock Classes="heading" Text="ノイズ除去モード"/>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="heading" Text="ノイズ除去モード"/>
+              <TextBlock Grid.Column="1" Classes="muted" VerticalAlignment="Center" Text="両方オンにできます"/>
+            </Grid>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-              <Button x:Name="NoiseMode" Classes="mode chosen" AutomationProperties.Name="環境音を抑える DPDFNet2">
+              <Button x:Name="NoiseMode" Classes="mode" AutomationProperties.Name="環境音を抑える DPDFNet2">
                 <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="5">
                   <TextBlock Text="環境音を抑える" FontWeight="SemiBold" FontSize="15"/>
-                  <PathIcon Grid.Column="1" x:Name="NoiseTick" Foreground="#3057C8" Data="M2 11 L5 8 L10 13 L20 3 L23 6 L10 19 Z" Width="15" Height="13"/>
+                  <PathIcon Grid.Column="1" x:Name="NoiseTick" IsVisible="False" Foreground="{DynamicResource AccentMark}" Data="M2 11 L5 8 L10 13 L20 3 L23 6 L10 19 Z" Width="15" Height="13"/>
                   <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" FontWeight="Normal" Text="DPDFNet2   ·   打鍵音や空調"/>
                 </Grid>
               </Button>
-              <Button Grid.Column="1" x:Name="VoiceMode" Classes="mode" AutomationProperties.Name="自分の声だけを残す VoxLock">
+              <Button Grid.Column="1" x:Name="VoiceMode" Classes="mode chosen" AutomationProperties.Name="自分の声だけを残す VoxLock">
                 <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="5">
                   <TextBlock Text="自分の声だけを残す" FontWeight="SemiBold" FontSize="15"/>
-                  <PathIcon Grid.Column="1" x:Name="VoiceTick" IsVisible="False" Foreground="#3057C8" Data="M2 11 L5 8 L10 13 L20 3 L23 6 L10 19 Z" Width="15" Height="13"/>
+                  <PathIcon Grid.Column="1" x:Name="VoiceTick" Foreground="{DynamicResource AccentMark}" Data="M2 11 L5 8 L10 13 L20 3 L23 6 L10 19 Z" Width="15" Height="13"/>
                   <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" FontWeight="Normal" Text="VoxLock   ·   周囲の話し声"/>
                 </Grid>
               </Button>
             </Grid>
-            <Grid x:Name="NoiseOptions" ColumnDefinitions="92,*,62">
+            <Grid x:Name="NoiseOptions" IsVisible="False" ColumnDefinitions="92,*,62">
               <TextBlock VerticalAlignment="Center" Text="除去の強さ"/>
               <Slider x:Name="Strength" Grid.Column="1" Value="100" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="除去の強さ"/>
               <TextBlock Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" x:Name="StrengthValue" Text="100%"/>
             </Grid>
-            <StackPanel x:Name="VoiceOptions" Spacing="8" IsVisible="False">
-              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+            <StackPanel x:Name="VoiceOptions" Spacing="8">
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                 <TextBlock TextWrapping="Wrap" Margin="0,0,6,0" x:Name="VoiceText" Classes="muted" VerticalAlignment="Center"/>
                 <Button Grid.Column="1" x:Name="Enroll" FontSize="13" Content="声を4秒登録"/>
-                <Button Grid.Column="2" Classes="link" x:Name="Forget" Content="削除"/>
+                <Button Grid.Column="2" Classes="link" x:Name="SaveVoice" Content="このPCに保存" ToolTip.Tip="選択したマイクと3秒の声をこの Windows ユーザー用に暗号化して保存します。"/>
+                <Button Grid.Column="3" Classes="link" x:Name="Forget" Content="削除"/>
               </Grid>
               <Grid ColumnDefinitions="92,*">
                 <TextBlock VerticalAlignment="Center" Text="処理単位"/>

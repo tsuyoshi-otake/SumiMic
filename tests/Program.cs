@@ -189,6 +189,29 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
         Compare($"VoxLock with AGC {ms}", boosted);
         Require(boosted.Max(Math.Abs) <= .891251, "VoxLock AGC peak");
     }
+    // Compare each combined mode to the explicit chain. This also checks
+    // in-place preview, all hop boundaries and applying gain only once.
+    foreach (int ms in new[] { 40, 80, 160 })
+    {
+        using var combined = new CombinedFilter(folder, voice, ms, mode);
+        using var noise = new DpdfNet(folder, mode);
+        using var speaker = new VoxLock(folder, voice, ms, mode: mode);
+        int n = combined.BlockSamples;
+        var input = data == null ? Noise(n * 5) : Read(Path.Combine(data, "talk48.f32"))[..(n * 5)];
+        var expected = new float[n];
+        var stage = new float[n];
+        for (int i = 0; i < input.Length; i += n)
+        {
+            var frame = input.AsSpan(i, n);
+            for (int j = 0; j < n; j += 480)
+                noise.Process(frame.Slice(j, 480), stage.AsSpan(j, 480), .8f, 1);
+            speaker.Process(stage, expected, 1, 1.15f, true);
+            combined.Process(frame, frame, .8f, 1.15f, true);
+            Require(frame.SequenceEqual(expected) && combined.CorrectionDb == speaker.CorrectionDb, "combined stages");
+        }
+        Compare($"Combined {ms}", input);
+    }
+    Console.WriteLine("Combined DPDFNet2 + VoxLock at 40, 80 and 160 ms with one final AGC OK");
 }
 if (all && SimdChecks.Modes.Length > 1) Console.WriteLine("All supported DSP modes have bit-identical ONNX output");
 Console.WriteLine("ONNX checks OK");

@@ -85,7 +85,7 @@ internal static class DriverSetup
 
     internal static string Message(Result result) => result switch
     {
-        Result.Ready => "準備が完了しました。画面を閉じて「送信を開始」を押してください。",
+        Result.Ready => "USBip を確認しました。USB ID を保存して画面を閉じると、無音のマイクを接続します。",
         Result.Restart => "USBip を導入しました。作業を保存して Windows を再起動してください。",
         Result.Cancelled => "仮想マイクの追加をキャンセルしました。試聴はそのまま使えます。",
         Result.Existing => "既存の USBip を検出したため変更していません。標準の場所にクライアントがあるか確認してください。",

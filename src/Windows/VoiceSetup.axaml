@@ -1,0 +1,46 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SumiMic.VoiceSetup" Title="SumiMic セットアップ　声の登録" Icon="/App.ico"
+        WindowStartupLocation="CenterScreen" Width="584" Height="644" MinHeight="440" MinWidth="490">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Grid Margin="24,22,24,16" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+      <Image Source="/Logo.png" Width="38" Height="38" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+      <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="Bold" FontSize="23" Text="自分の声を登録"/>
+      <TextBlock Grid.Column="2" VerticalAlignment="Center" Classes="muted" Text="SumiMic  /  初期設定"/>
+    </Grid>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="24,0,24,6" Spacing="14">
+        <TextBlock TextWrapping="Wrap" LineHeight="22" Text="「自分の声だけを残す」で使う声を登録します。周りの人が話していないときに、いつもの声で下の文章を読んでください。"/>
+        <Border Classes="card">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="heading" VerticalAlignment="Center" Text="使うマイク"/>
+              <Button x:Name="Rescan" Grid.Column="1" Classes="link" Content="再検出"/>
+            </Grid>
+            <ComboBox x:Name="Microphone" AutomationProperties.Name="登録用マイク" PlaceholderText="マイクが見つかりません"/>
+            <Border Background="{DynamicResource InfoBg}" CornerRadius="10" Padding="16,14" Margin="0,4">
+              <StackPanel Spacing="6">
+                <TextBlock FontSize="12" Foreground="{DynamicResource InfoInk}" Text="録音ボタンを押してから、4秒間話してください"/>
+                <TextBlock FontSize="18" LineHeight="28" TextWrapping="Wrap" FontWeight="SemiBold"
+                           Text="今日はいい天気ですね。これから会議を始めます。"/>
+              </StackPanel>
+            </Border>
+            <ProgressBar x:Name="Level" Foreground="#78EBC8" Maximum="1" AutomationProperties.Name="マイク入力レベル"/>
+            <TextBlock x:Name="Hint" MinHeight="38" TextWrapping="Wrap" FontSize="13"/>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+              <Button x:Name="Record" Classes="primary" HorizontalAlignment="Stretch" Height="44" Content="声を4秒録音"/>
+              <Button x:Name="Listen" Grid.Column="1" HorizontalAlignment="Stretch" Height="44" Content="4秒録音して試聴"
+                      ToolTip.Tip="ヘッドホンを使い、もう一度話してください。処理後の声を再生します。"/>
+            </Grid>
+          </StackPanel>
+        </Border>
+        <TextBlock x:Name="Privacy" Classes="muted" LineHeight="20" TextWrapping="Wrap"
+                   Text="保存すると、声の見本3秒とマイク情報をこの Windows ユーザー用に暗号化して保存します。外部には送りません。後からアプリの「削除」で消せます。"/>
+      </StackPanel>
+    </ScrollViewer>
+    <Grid Grid.Row="2" Margin="24,12,24,20" ColumnDefinitions="Auto,*" ColumnSpacing="14">
+      <Button x:Name="Skip" Height="44" Content="今はスキップ"/>
+      <Button x:Name="Keep" Grid.Column="1" Classes="primary" HorizontalAlignment="Stretch" Height="44" Content="このPCに保存して次へ"/>
+    </Grid>
+  </Grid>
+</Window>

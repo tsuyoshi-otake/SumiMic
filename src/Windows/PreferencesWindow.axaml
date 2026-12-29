@@ -1,0 +1,32 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SumiMic.PreferencesWindow" Title="SumiMic の設定" Icon="/App.ico"
+        WindowStartupLocation="CenterOwner" Width="516" Height="536" MinWidth="420" MinHeight="350">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Grid Margin="22,20,22,12" ColumnDefinitions="*,Auto">
+      <TextBlock FontSize="22" FontWeight="Bold" Text="設定"/>
+      <TextBlock x:Name="Build" Grid.Column="1" Classes="muted" VerticalAlignment="Center"/>
+    </Grid>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="22,0,22,4" Spacing="10">
+        <Border Classes="card">
+          <StackPanel Spacing="5">
+            <TextBlock Classes="heading" Text="表示と起動"/>
+            <CheckBox x:Name="Dark" Content="ダークモード"/>
+            <CheckBox x:Name="Startup" Content="Windows のサインイン時にトレイで起動"/>
+            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" Text="録音や送信は自動で始まりません。× でトレイに格納しても、送信中の音声はそのまま続きます。完全に終了するにはトレイの「終了」を選びます。"/>
+          </StackPanel>
+        </Border>
+        <Border Classes="card">
+          <StackPanel Spacing="5">
+            <TextBlock Classes="heading" Text="アップデート"/>
+            <CheckBox x:Name="CheckUpdates" Content="起動時と12時間ごとに更新を確認"/>
+            <CheckBox x:Name="AutoInstall" Content="トレイで待機中に更新して再起動"/>
+            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" Text="GitHub の正式版を確認します。録音中・送信中・未保存の声があるときは更新しません。手動ではメイン画面の「アップデート」を押します。"/>
+          </StackPanel>
+        </Border>
+        <TextBlock x:Name="Status" TextWrapping="Wrap" Foreground="{DynamicResource InfoInk}"/>
+      </StackPanel>
+    </ScrollViewer>
+    <Button Grid.Row="2" x:Name="Done" Classes="primary" Height="40" Margin="22,10,22,18" HorizontalAlignment="Stretch" Content="閉じる"/>
+  </Grid>
+</Window>

@@ -20,24 +20,40 @@ public sealed partial class MainWindow : Window
         BusyDot = Brush.Parse("#F1C567"), IdleDot = Brush.Parse("#A3B5CC"),
         ErrorText = Brush.Parse("#FFB8AD"), NormalText = Brush.Parse("#D1DFF1");
     private readonly IAudio _audio;
-    private bool _voice, _loading, _closing;
+    private bool _voice = true, _noise, _loading, _closing, _closed, _opened;
+    private readonly IVoiceStore? _store;
+    private bool _saved;
+    private string? _sampleMic;
     private CancellationTokenSource? _current;
     private Job _job;
     private float[]? _sample;
     private float _strength = 1, _gain = 1;
     private bool _autoLevel = true;
 
-    public MainWindow() : this(new WindowsAudio()) { }
+    public MainWindow() : this(new WindowsAudio(), new VoiceStore()) { }
 
-    internal MainWindow(IAudio audio)
+    internal MainWindow(IAudio audio, IVoiceStore? store = null)
     {
         _audio = audio;
+        _store = store;
         InitializeComponent();
         DspMode[] modes = [DspMode.Auto, DspMode.Avx512, DspMode.Avx2, DspMode.Sse2];
         SimdPicker.ItemsSource = modes.Where(DspSupport.Supports).Select(m => new DspChoice(m)).ToArray();
         SimdPicker.SelectedIndex = 0;
         Opened += async (_, _) =>
         {
+            if (_opened) return;
+            _opened = true;
+            try
+            {
+                if (_store?.Load() is { } profile)
+                {
+                    _sample = profile.Sample;
+                    _sampleMic = profile.Microphone;
+                    _saved = true;
+                }
+            }
+            catch (Exception) { NotifyUser("保存済みの声を読み込めません。再登録または削除を選んでください。"); }
             if (Screens.ScreenFromWindow(this) is { } screen)
                 Height = Math.Min(Height, Math.Max(MinHeight, screen.WorkingArea.Height / screen.Scaling - 55));
             await Scan();
@@ -45,8 +61,8 @@ public sealed partial class MainWindow : Window
         Refresh.Click += async (_, _) => await Scan();
         Input.SelectionChanged += (_, _) => { if (!_loading) Idle(); };
         Cable.SelectionChanged += (_, _) => { if (!_loading) Idle(); };
-        NoiseMode.Click += (_, _) => Mode(false);
-        VoiceMode.Click += (_, _) => Mode(true);
+        NoiseMode.Click += (_, _) => Modes(!_noise, _voice);
+        VoiceMode.Click += (_, _) => Modes(_noise, !_voice);
         Strength.ValueChanged += (_, _) => Levels();
         Gain.ValueChanged += (_, _) => Levels();
         AutoLevel.IsCheckedChanged += (_, _) =>
@@ -55,21 +71,51 @@ public sealed partial class MainWindow : Window
             ShowCorrection(null);
         };
         Enroll.Click += async (_, _) => await Run(Job.Enroll);
-        Forget.Click += (_, _) => { ForgetSample(); Idle("声の見本を削除しました。"); };
+        SaveVoice.Click += (_, _) =>
+        {
+            if (_sample == null || _sampleMic == null || _store == null) return;
+            try
+            {
+                _store.Save(new VoiceProfile(_sampleMic, _sample));
+                _saved = true;
+                Idle("声の見本をこの Windows ユーザー用に暗号化して保存しました。");
+            }
+            catch (Exception) { Idle("声を保存できませんでした。今回だけ利用します。", true); }
+        };
+        Forget.Click += (_, _) =>
+        {
+            try { _store?.Delete(); }
+            catch (Exception) { Idle("保存済みの声を削除できませんでした。ファイルの権限を確認してください。", true); return; }
+            ForgetSample();
+            Idle("声の見本を削除しました。");
+        };
         Preview.Click += async (_, _) => await Run(Job.Test);
         Start.Click += async (_, _) =>
         {
             if (_current != null) { Cancel(); return; }
+            if (_voice && _sample == null && Input.SelectedItem != null) { await Run(Job.Enroll); return; }
             if (Cable.SelectedItem is not Device { NeedsSetup: false }) { await Help(); return; }
-            if (_voice && _sample == null) { await Run(Job.Enroll); return; }
             await Run(Job.Stream);
         };
         Setup.Click += async (_, _) => await Help();
-        Closed += (_, _) => (_audio as IDisposable)?.Dispose();
+        Preferences.Click += async (_, _) => await ShowSettings();
+        UpdateNow.Click += async (_, _) => await Update(manual: true);
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            ReleaseDesktop();
+            ForgetSample();
+            (_audio as IDisposable)?.Dispose();
+        };
         Closing += (_, e) =>
         {
+            if (!_closing && _tray != null && e.CloseReason == WindowCloseReason.WindowClosing)
+            {
+                e.Cancel = true;
+                MinimizeToTray();
+                return;
+            }
             if (_current != null) { _closing = true; e.Cancel = true; Cancel(); }
-            else ForgetSample();
         };
         Idle();
     }
@@ -94,15 +140,17 @@ public sealed partial class MainWindow : Window
     {
         if (_sample != null) Array.Clear(_sample);
         _sample = null;
+        _sampleMic = null;
+        _saved = false;
     }
 
-    private void Mode(bool chosen)
+    private void Modes(bool noise, bool voice)
     {
-        _voice = chosen;
-        NoiseOptions.IsVisible = NoiseTick.IsVisible = !chosen;
-        VoiceOptions.IsVisible = VoiceTick.IsVisible = chosen;
-        NoiseMode.Classes.Set("chosen", !chosen);
-        VoiceMode.Classes.Set("chosen", chosen);
+        if (!noise && !voice) { Idle("先にもう一方のモードをオンにしてください。"); return; }
+        _noise = NoiseOptions.IsVisible = NoiseTick.IsVisible = noise;
+        _voice = VoiceOptions.IsVisible = VoiceTick.IsVisible = voice;
+        NoiseMode.Classes.Set("chosen", noise);
+        VoiceMode.Classes.Set("chosen", voice);
         Idle();
     }
 
@@ -112,7 +160,9 @@ public sealed partial class MainWindow : Window
         var route = Cable.SelectedItem as Device;
         bool setup = route == null || route.NeedsSetup;
         bool ready = !_loading && _current == null;
-        bool canSend = mic && (!_voice || _sample != null);
+        bool needsVoice = mic && _voice && _sample == null;
+        bool canSend = mic && !needsVoice;
+        UpdateNow.IsEnabled = ready && !_updating;
         Input.IsEnabled = ready && mic;
         Cable.IsEnabled = ready && route != null;
         Setup.IsEnabled = Refresh.IsEnabled = NoiseMode.IsEnabled = VoiceMode.IsEnabled = ready;
@@ -120,19 +170,30 @@ public sealed partial class MainWindow : Window
         NoiseOptions.IsEnabled = AutoLevel.IsEnabled = Gain.IsEnabled = ready || (_current != null && _job == Job.Stream);
         Enroll.IsEnabled = ready && mic;
         Forget.IsEnabled = ready;
-        Forget.IsVisible = _sample != null;
-        VoiceText.Text = _sample == null ? "静かな場所で自分の声だけを録音します。" : "登録済み　アプリを終了すると消去します。";
+        SaveVoice.IsEnabled = ready;
+        SaveVoice.Content = _store?.Exists == true ? "保存分を更新" : "このPCに保存";
+        SaveVoice.IsVisible = _store != null && _sample != null && !_saved;
+        Forget.IsVisible = _sample != null || _store?.Exists == true;
+        VoiceText.Text = _sample == null ? "静かな場所で、自分の声を4秒録音します。"
+            : _saved ? "登録済み　このPCに保存済み" : _store?.Exists == true ? "一時登録中　前の見本は保存済み" : "一時登録中　終了時に消去";
         Enroll.Content = _sample == null ? "声を4秒登録" : "再登録";
         Preview.IsEnabled = ready && canSend;
         Start.IsEnabled = !_loading && (_current != null || setup || mic);
         Start.Classes.Set("stopping", _current != null);
         Start.Content = _current != null ? _job == Job.Stream ? "送信を停止" : "キャンセル"
-            : setup ? "仮想マイクの準備" : _voice && _sample == null ? "声を登録する" : "送信を開始";
-        string dest = route?.Id == UsbAudio.Id ? "SumiMic" : (route?.Name.Split('(')[0].Trim() ?? "")
-            .Replace(" Input", " Output", StringComparison.OrdinalIgnoreCase);
-        if (route?.Id != UsbAudio.Id && !dest.Contains("Output", StringComparison.OrdinalIgnoreCase)) dest = "CABLE Output";
-        DiscordHint.Text = setup ? "「仮想マイクの準備」で USBip と USB ID を設定します。"
-            : $"Discord / Teams のマイク　→　{dest}";
+            : needsVoice ? "声を4秒登録" : setup ? "仮想マイクの準備" : "送信を開始";
+        if (setup)
+            DiscordHint.Text = "「接続手順」で USBip と USB ID を設定します。";
+        else if (route?.Id == UsbAudio.Id)
+            DiscordHint.Text = _audio.ConnectedMic is string name ? $"Teams / Discord のマイク　→　{name}"
+                : _current != null && _job is (Job.Connect or Job.Stream) ? "Windows のマイクを確認しています。"
+                : "未接続です。「デバイスを再検出」で再接続します。";
+        else
+        {
+            string dest = (route?.Name.Split('(')[0].Trim() ?? "").Replace(" Input", " Output", StringComparison.OrdinalIgnoreCase);
+            if (!dest.Contains("Output", StringComparison.OrdinalIgnoreCase)) dest = "CABLE Output";
+            DiscordHint.Text = $"Teams / Discord のマイク　→　{dest}";
+        }
     }
 
     private void Idle(string? detail = null, bool error = false)
@@ -141,13 +202,16 @@ public sealed partial class MainWindow : Window
         string? text = Input.SelectedItem == null ? "マイクを接続して「デバイスを再検出」を押してください。"
             : _voice && _sample == null ? "VoxLock を使うには、先に声を登録してください。"
             : Cable.SelectedItem is not Device { NeedsSetup: false } ? "「仮想マイクの準備」から設定してください。試聴はそのまま使えます。"
-            : _voice ? "VoxLock は他の話者の声を完全には除去できない場合があります。"
+            : _voice && _noise ? "環境音を抑えてから声を抽出します。音が途切れたら片方をオフにしてください。"
+            : Cable.SelectedItem is Device { Id: UsbAudio.Id } && _audio.ConnectedMic != null
+                ? "仮想マイクは接続済みです。「送信を開始」を押すまで無音です。"
             : "「4秒録音して試聴」で、送信せずに自分の声を確認できます。";
         ShowStatus(new(error ? "停止しました" : "待機中", detail ?? text), error);
     }
 
     private void ShowStatus(Update info, bool error = false)
     {
+        if (StateLabel.Text != info.Status) UpdateTray(info.Status);
         StateLabel.Text = info.Status;
         ShowCorrection(info.Sending ? info.CorrectionDb : null);
         Dot.Fill = error ? ErrorDot : info.Sending ? ActiveDot : _current != null ? BusyDot : IdleDot;
@@ -173,7 +237,7 @@ public sealed partial class MainWindow : Window
         _loading = true;
         ReadyControls();
         ShowStatus(new("確認中", "オーディオデバイスを確認しています。"));
-        string? old = (Input.SelectedItem as Device)?.Id, outId = (Cable.SelectedItem as Device)?.Id;
+        string? old = (Input.SelectedItem as Device)?.Id ?? _sampleMic, outId = (Cable.SelectedItem as Device)?.Id;
         string? failure = null;
         try
         {
@@ -191,7 +255,12 @@ public sealed partial class MainWindow : Window
             Cable.ItemsSource = null;
             failure = Explain(ex);
         }
-        finally { _loading = false; Idle(failure, failure != null); }
+        finally { _loading = false; }
+        if (_closed || _closing) return;
+        if (failure == null && Cable.SelectedItem is Device { Id: UsbAudio.Id, NeedsSetup: false })
+            await Run(Job.Connect);
+        else
+            Idle(failure, failure != null);
     }
 
     private void Cancel()
@@ -203,16 +272,20 @@ public sealed partial class MainWindow : Window
 
     private async Task Run(Job job)
     {
-        if (_current != null || _loading || Input.SelectedItem is not Device mic) return;
+        var mic = Input.SelectedItem as Device;
+        bool connecting = job == Job.Connect;
+        if (_current != null || _loading || (!connecting && mic == null)) return;
         using var cts = new CancellationTokenSource();
         _current = cts;
         _job = job;
         ReadyControls();
-        ShowStatus(new("準備中", "マイクを準備しています。"));
-        var request = new Request(job, mic.Id, job == Job.Stream ? (Cable.SelectedItem as Device)?.Id : null, _voice, _sample,
+        ShowStatus(connecting ? new("接続中", "無音の仮想マイクを Windows に接続しています。")
+            : new("準備中", "マイクを準備しています。"));
+        var request = new Request(job, connecting ? "" : mic!.Id,
+            job is Job.Stream or Job.Connect ? (Cable.SelectedItem as Device)?.Id : null, !connecting && _voice, !connecting && _voice ? _sample : null,
             Block.SelectedIndex switch { 1 => 40, 2 => 160, _ => 80 }, _strength, _gain, _autoLevel,
             () => (Volatile.Read(ref _strength), Volatile.Read(ref _gain), Volatile.Read(ref _autoLevel)),
-            (SimdPicker.SelectedItem as DspChoice)?.Mode ?? DspMode.Auto);
+            (SimdPicker.SelectedItem as DspChoice)?.Mode ?? DspMode.Auto, ReduceNoise: _noise);
         string? message = null;
         bool error = false;
         double previewMs = 0;
@@ -221,7 +294,9 @@ public sealed partial class MainWindow : Window
             if (job == Job.Test && v.TimeMs > 0) previewMs = v.TimeMs;
             Dispatcher.UIThread.Post(() =>
             {
-                if (cts == _current && !cts.IsCancellationRequested) ShowStatus(v);
+                if (cts != _current || cts.IsCancellationRequested) return;
+                if (v.Sending && StateLabel.Text != v.Status) ReadyControls();
+                ShowStatus(v);
             });
         }
         try
@@ -234,6 +309,7 @@ public sealed partial class MainWindow : Window
                 {
                     ForgetSample();
                     _sample = fresh;
+                    _sampleMic = mic!.Id;
                     message = "声を登録しました。試聴してから送信を開始できます。";
                 }
             }
@@ -256,10 +332,11 @@ public sealed partial class MainWindow : Window
             _current = null;
             Idle(message, error);
             if (_closing) Close();
+            else if (!IsVisible && _updateAvailable && DesktopSettings.Read("AutoInstall")) _ = Update(false);
         }
     }
 
-    private static string Explain(Exception ex)
+    internal static string Explain(Exception ex)
     {
         Exception cause = ex.GetBaseException();
         if (cause is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
@@ -322,8 +399,9 @@ public sealed partial class MainWindow : Window
             stack.Children.Add(result);
         }
         Link("USBip 公式リリースと注意事項 ↗", DriverSetup.Release);
-        Line("USB ID の変更後はこの画面を閉じてください。出力先で SumiMic を選び、先に「送信を開始」を押します。Windows にマイクが現れたら、下の設定で SumiMic を選びます。スピーカーはヘッドホンのままにします。");
+        Line("設定後にこの画面を閉じると、SumiMic が無音の仮想マイクを接続します。出力先が別の場合は「SumiMic 仮想マイク」を選んで「デバイスを再検出」を押してください。");
         Line("Discord と Teams の設定", true);
+        Line("Windows の「サウンド」→「入力」に表示されたマイク名を選びます。通常は「マイク (SumiMic)」です。USBip は接続用のソフトです。通話アプリに表示されない場合は、マイクの一覧を開き直してください。声を届けるには「送信を開始」を押します。");
         Line("Discord　ユーザー設定 → 音声・ビデオ → 入力デバイス");
         Line("Teams　設定 → デバイス → マイク。会議中はマイク横のメニューでも選べます。");
         Line("送信停止後の仮想マイクは無音です。アプリを閉じると仮想マイクが消え、通話アプリが他のマイクに切り替わる場合があります。終了前に通話をミュートしてください。");
@@ -331,7 +409,9 @@ public sealed partial class MainWindow : Window
         Line("出力先を CABLE Input に、Discord / Teams のマイクを CABLE Output にします。USBip の導入は不要です。");
         Line("DLL エラーが出る場合");
         Link("Microsoft Visual C++ 再頒布可能パッケージの案内 ↗", "https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist");
-        await guide.ShowDialog(this);
-        await Scan();
+        _dialog = true;
+        try { await guide.ShowDialog(this); }
+        finally { _dialog = false; }
+        if (!_closed) await Scan();
     }
 }

@@ -11,17 +11,18 @@ internal record Device(string Id, string Name, bool NeedsSetup = false)
     public override string ToString() => Name;
 }
 internal record Endpoints(Device[] Inputs, Device[] Outputs, string? Preferred);
-internal enum Job { Enroll, Test, Stream }
+internal enum Job { Connect, Enroll, Test, Stream }
 internal record Request(Job Job, string InputId, string? OutputId, bool Isolate,
     float[]? Voice, int BlockMs, float Strength, float Gain, bool AutoLevel,
     Func<(float strength, float gain, bool autoLevel)> Levels,
-    DspMode Processing = DspMode.Auto);
+    DspMode Processing = DspMode.Auto, bool ReduceNoise = false);
 internal record Update(string Status, string Text, float Input = 0, float Output = 0,
     double TimeMs = 0, int Gaps = 0, bool Sending = false, float CorrectionDb = 0,
     int QueuedMs = 0, int BudgetMs = 0);
 internal interface IAudio
 {
     UsbIdentity? Identity { get; }
+    string? ConnectedMic { get; }
     void SetIdentity(UsbIdentity? identity);
     Endpoints List();
     float[]? Run(Request request, Action<Update> report, CancellationToken stop);
@@ -30,6 +31,8 @@ internal interface IAudio
 internal sealed class WindowsAudio : IAudio, IDisposable
 {
     private LocalMic? _local;
+    private string? _endpoint;
+    public string? ConnectedMic => _local is { Connected: true } ? _endpoint : null;
     public UsbIdentity? Identity { get; private set; } = UsbAudio.ReadIdentity();
 
     // The settings dialog is available only while idle. Disconnect the old
@@ -45,19 +48,23 @@ internal sealed class WindowsAudio : IAudio, IDisposable
 
     // Retain the recording endpoint between calls, but only connect a pump
     // during a send. Otherwise the endpoint returns digital silence.
-    private (LocalMic, string) OpenMic(MMDeviceEnumerator manager, Action<Update> report, CancellationToken stop)
+    private LocalMic OpenMic(MMDeviceEnumerator manager, Action<Update> report, CancellationToken stop)
     {
         var identity = Identity ?? throw new InvalidOperationException("接続手順で USB ID を設定してください。");
         if (_local is { Connected: true } active && active.Identity == identity &&
-            UsbAudio.Find(manager, identity) is string found) return (active, found);
+            UsbAudio.Find(manager, identity) is string found)
+        {
+            _endpoint = found;
+            return active;
+        }
         _local?.Dispose();
         _local = null;
         var next = new LocalMic(identity);
         try
         {
-            string name = UsbAudio.Attach(next, manager, report, stop);
+            _endpoint = UsbAudio.Attach(next, manager, report, stop);
             _local = next;
-            return (next, name);
+            return next;
         }
         catch { next.Dispose(); throw; }
     }
@@ -99,15 +106,26 @@ internal sealed class WindowsAudio : IAudio, IDisposable
     private static IFilter Load(Request request)
     {
         string path = Path.Combine(AppContext.BaseDirectory, "models");
-        return request.Isolate
-            ? new VoxLock(path, request.Voice ?? throw new InvalidOperationException("先に声を登録してください。"),
-                request.BlockMs, 1, request.Processing)
-            : new DpdfNet(path, request.Processing);
+        if (!request.Isolate && request.ReduceNoise) return new DpdfNet(path, request.Processing);
+        if (!request.Isolate) throw new InvalidOperationException("ノイズ除去モードを選んでください。");
+        var voice = request.Voice ?? throw new InvalidOperationException("先に声を登録してください。");
+        return request.ReduceNoise
+            ? new CombinedFilter(path, voice, request.BlockMs, request.Processing)
+            : new VoxLock(path, voice, request.BlockMs, mode: request.Processing);
     }
 
     public float[]? Run(Request r, Action<Update> report, CancellationToken stop)
     {
+        stop.ThrowIfCancellationRequested();
         using var manager = new MMDeviceEnumerator();
+        // Advertise a silent recording endpoint before Teams enumerates devices.
+        // No capture device, model or audio pump is opened by this job.
+        if (r.Job == Job.Connect)
+        {
+            if (r.OutputId != UsbAudio.Id) throw new InvalidOperationException("仮想マイクを選択してください。");
+            OpenMic(manager, report, stop);
+            return null;
+        }
         using var mic = manager.GetDevice(r.InputId);
         if (mic.DataFlow != DataFlow.Capture || Cable(mic) || UsbAudio.IsMic(mic, Identity))
             throw new InvalidOperationException("入力には実際のマイクを選択してください。");
@@ -141,8 +159,8 @@ internal sealed class WindowsAudio : IAudio, IDisposable
         {
             if (r.OutputId == UsbAudio.Id)
             {
-                var (local, name) = OpenMic(manager, report, stop);
-                Stream(mic, null, local, filter, r, report, stop, name);
+                var local = OpenMic(manager, report, stop);
+                Stream(mic, null, local, filter, r, report, stop, _endpoint);
                 return null;
             }
             if (r.OutputId == null) throw new InvalidOperationException("出力先を選択してください。");

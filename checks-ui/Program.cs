@@ -7,6 +7,18 @@ using SumiMic;
 using SumiMic.Core;
 using System.Runtime.InteropServices;
 
+if (args is ["--check-profile", var directory])
+{
+    ReleaseChecks.WindowsProfile(directory);
+    return;
+}
+if (args is ["--check-latest"])
+{
+    Console.WriteLine(ReleaseUpdater.Check(default).GetAwaiter().GetResult()?.Name ?? "Current");
+    return;
+}
+ReleaseChecks.Run().GetAwaiter().GetResult();
+
 if (args is ["--check-setup", var file])
 {
     DriverSetupChecks.Run(Path.GetFullPath(file));
@@ -35,7 +47,8 @@ Assert(WindowsAudio.IsCable("CABLE Input (VB-Audio Virtual Cable)") &&
        !WindowsAudio.IsCable("ヘッドホン (Realtek Audio)") &&
        !WindowsAudio.IsCable("Virtual Cable"), "cable filter");
 var io = new FakeAudio();
-var w = new MainWindow(io);
+var store = new MemoryVoice();
+var w = new MainWindow(io, store);
 T Find<T>(string name) where T : Control => w.FindControl<T>(name)!;
 Button B(string name) => Find<Button>(name);
 void Click(string name)
@@ -43,21 +56,31 @@ void Click(string name)
     Assert(B(name).IsEffectivelyEnabled, name + " disabled");
     B(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 }
-void Shot(string name)
+void Shot(string name, Window? window = null)
 {
+    window ??= w;
     for (int tick = 0; tick < 3; tick++)
     {
         Dispatcher.UIThread.RunJobs();
-        w.UpdateLayout();
+        window.UpdateLayout();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
     }
-    using var frame = w.CaptureRenderedFrame();
+    using var frame = window.CaptureRenderedFrame();
     Directory.CreateDirectory("build");
     frame!.Save($"build/{name}.png");
 }
 var start = B("Start");
 var preview = B("Preview");
 w.Show();
+Until(() => B("Refresh").IsEnabled && Find<ComboBox>("Input").SelectedItem != null);
+Assert(w.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark, "dark by default");
+Assert(!preview.IsEnabled && start.Content?.ToString() == "声を4秒登録" &&
+    B("VoiceMode").Classes.Contains("chosen") && !B("NoiseMode").Classes.Contains("chosen"), "voice only by default");
+Click("VoiceMode");
+Assert(!preview.IsEnabled && B("VoiceMode").Classes.Contains("chosen"), "cannot disable all filters");
+Click("NoiseMode");
+Assert(B("VoiceMode").Classes.Contains("chosen") && !preview.IsEnabled, "dual mode needs enrollment");
+Click("VoiceMode");
 Until(() => preview.IsEnabled);
 if (args is ["--memory", var folder, var mode])
 {
@@ -98,7 +121,8 @@ using (var link = new LocalMic(mockId))
     Assert(!cmd.UseShellExecute && cmd.ArgumentList.SequenceEqual(new[] {"--tcp-port",link.Port.ToString(),
         "attach","-r","127.0.0.1","-b",link.BusId,"--once","--terse"}), "local USBip attach");
 }
-Assert(start.Content?.ToString() == "仮想マイクの準備" && Find<TextBlock>("DiscordHint").Text!.Contains("USBip"), "driver setup");
+Assert(start.Content?.ToString() == "仮想マイクの準備" && Find<TextBlock>("DiscordHint").Text!.Contains("USBip")
+    && io.Last == null, "driver setup does not attach");
 Shot("setup");
 var picker = Find<ComboBox>("SimdPicker");
 var agc = Find<CheckBox>("AutoLevel");
@@ -123,17 +147,26 @@ Assert(io.Last is {Job: Job.Test, AutoLevel: true, OutputId: null, InputId: "mic
 io.Installed = true;
 Click("Refresh");
 Until(() => preview.IsEnabled);
-Assert(start.Content?.ToString() == "仮想マイクの準備", "missing ID must not start a device");
+Assert(start.Content?.ToString() == "仮想マイクの準備" && io.Last?.Job == Job.Test, "missing ID must not start a device");
 io.SetIdentity(mockId);
+io.FailConnect = true;
+Click("Refresh");
+Until(() => preview.IsEnabled);
+Assert(Find<TextBlock>("Message").Text!.Contains("USBip 接続エラー")
+    && Find<TextBlock>("DiscordHint").Text!.Contains("再検出"), "attach failure leaves preview and retry available");
+io.FailConnect = false;
 Click("Refresh");
 Until(() => preview.IsEnabled);
 var routes = Find<ComboBox>("Cable");
 Assert(routes.SelectedIndex == 0 && routes.SelectedItem is Device {Id: UsbAudio.Id, NeedsSetup:false}, "virtual mic");
-Assert(Find<TextBlock>("DiscordHint").Text!.Contains("Teams") && Find<TextBlock>("DiscordHint").Text!.Contains("SumiMic"), "Teams instructions");
+Assert(io.Last is { Job: Job.Connect, OutputId: UsbAudio.Id, InputId: "", Voice: null } &&
+    Find<TextBlock>("Message").Text!.Contains("無音"), "connect without capture");
+Assert(Find<TextBlock>("DiscordHint").Text!.Contains("Teams") && Find<TextBlock>("DiscordHint").Text!.Contains(io.ConnectedMic!), "Windows endpoint name");
 Shot("screen");
 picker.SelectedIndex = 1;
 var expectedChoice = DspSupport.Best;
 Click("VoiceMode");
+Click("NoiseMode");
 Assert(!preview.IsEnabled, "no unenrolled preview");
 Click("Enroll");
 Until(() => preview.IsEnabled);
@@ -141,6 +174,7 @@ Assert(io.Last!.Job == Job.Enroll && io.Last.Processing == expectedChoice, "enro
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
 Assert(io.Last is {Job: Job.Stream, Isolate: true, BlockMs: 80, Voice.Length:48000, OutputId:UsbAudio.Id}, "voice stream");
+Assert(!io.Last.ReduceNoise && !B("UpdateNow").IsEnabled, "voice alone, no update during call");
 Assert(!picker.IsEnabled && io.Last.Processing == expectedChoice, "DSP locked during stream");
 Assert(!preview.IsEnabled && !B("VoiceMode").IsEnabled && Find<Slider>("Gain").IsEnabled, "lock controls");
 Assert(Find<TextBlock>("Timing").Text!.Contains("/ 80 ms　再生待ち 65 ms"), "block budget and playback queue");
@@ -162,35 +196,122 @@ foreach (var (index, ms) in new[] { (1, 40), (2, 160) })
     Until(() => preview.IsEnabled);
     Assert(io.Last is {Job: Job.Test, Isolate: true} && io.Last.BlockMs == ms, "VoxLock block selection");
 }
+Click("NoiseMode");
+Click("Preview");
+Until(() => preview.IsEnabled);
+Assert(io.Last is {Job: Job.Test, ReduceNoise: true, Isolate: true, Voice.Length:48000}, "dual preview");
+Click("Start");
+Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
+Assert(io.Last is {Job: Job.Stream, ReduceNoise: true, Isolate: true}, "dual live stream");
+Click("Start");
+Until(() => preview.IsEnabled);
+Click("SaveVoice");
+Assert(store.Exists, "explicit save");
 var oldVoice = io.Last.Voice!;
 Click("Forget");
-Assert(!preview.IsEnabled && oldVoice.All(x=>x==0), "forget sample");
+Assert(!store.Exists && !preview.IsEnabled && oldVoice.All(x=>x==0), "forget sample");
 picker.SelectedIndex = 0;
-Click("NoiseMode");
+Click("VoiceMode");
 io.Cable = true;
 Click("Refresh");
 Until(() => preview.IsEnabled);
 routes.SelectedIndex = 1;
+int connections = io.Connections;
+Click("Refresh");
+Until(() => preview.IsEnabled);
+Assert(routes.SelectedIndex == 1 && io.Connections == connections, "refresh leaves a selected cable alone");
 Assert(Find<TextBlock>("DiscordHint").Text!.Contains("CABLE Output"), "optional VB route");
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
 Assert(io.Last is {Isolate:false, Voice:null, Processing:DspMode.Auto, OutputId:"vb"}, "noise stream");
 w.Close();
 Until(() => !w.IsVisible);
+io = new FakeAudio { Installed = true, NoInput = true };
+io.SetIdentity(mockId);
+w = new MainWindow(io);
+w.Show();
+Until(() => io.ConnectedMic != null && B("Refresh").IsEnabled);
+Assert(io.Connections == 1 && io.Last is { Job: Job.Connect, InputId: "", OutputId: UsbAudio.Id }
+    && !B("Start").IsEnabled && !B("Preview").IsEnabled, "silent startup with no physical microphone");
+w.Close();
+Until(() => !w.IsVisible);
+var wizardAudio = new FakeAudio();
+var wizard = new VoiceSetup(wizardAudio, store);
+Button WizardButton(string name) => wizard.FindControl<Button>(name)!;
+wizard.Show();
+Until(() => WizardButton("Record").IsEnabled);
+Assert(wizardAudio.Last == null && !WizardButton("Keep").IsEnabled, "setup requires explicit record");
+Shot("wizard", wizard);
+Assert(WizardButton("Record").Bounds.Right <= WizardButton("Listen").Bounds.Left &&
+    WizardButton("Skip").Bounds.Right <= WizardButton("Keep").Bounds.Left, "setup actions do not overlap");
+Press(WizardButton("Record"));
+Until(() => WizardButton("Keep").IsEnabled);
+Assert(wizardAudio.Last is { Job: Job.Enroll, OutputId: null } && !store.Exists, "record is memory-only");
+Press(WizardButton("Listen"));
+Until(() => WizardButton("Keep").IsEnabled);
+Assert(wizardAudio.Last is { Job: Job.Test, OutputId: null, Isolate: true }, "preview locally");
+var firstSample = wizardAudio.Last!.Voice!;
+Press(WizardButton("Record"));
+Until(() => WizardButton("Keep").IsEnabled);
+Assert(firstSample.All(x=>x==0), "retake clears the old sample");
+Press(WizardButton("Keep"));
+Until(() => !wizard.IsVisible);
+Assert(wizard.Saved && store.Exists, "setup saved");
+wizardAudio = new FakeAudio();
+wizard = new VoiceSetup(wizardAudio, store);
+wizard.Show();
+Until(() => WizardButton("Record").IsEnabled);
+Press(WizardButton("Skip"));
+Assert(store.Exists && wizardAudio.Last == null && !wizard.Saved, "skip is nondestructive");
+io = new FakeAudio { Installed = true };
+io.SetIdentity(mockId);
+w = new MainWindow(io, store);
+w.Show();
+Until(() => B("Preview").IsEnabled);
+Assert(B("Start").Content?.ToString() == "送信を開始" && io.Last?.Job == Job.Connect, "saved voice, never autostart speech");
+Shot("registered");
+Click("NoiseMode");
+Shot("both");
+var prefs = new PreferencesWindow();
+prefs.Show();
+Shot("preferences", prefs);
+var dark = prefs.FindControl<CheckBox>("Dark")!;
+if (!OperatingSystem.IsWindows())
+{
+    dark.IsChecked = false;
+    Until(() => w.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light);
+    Shot("light");
+    dark.IsChecked = true;
+}
+prefs.Close();
+Click("Forget");
+Assert(!store.Exists && !B("Preview").IsEnabled, "delete persisted voice");
+w.Close();
+Console.WriteLine("Voice setup, preview, retake, save, skip, reload, delete, themes and dual mode OK");
+Console.WriteLine("Silent USBip startup, device name, failure, retry, setup and alternate route OK");
 Console.WriteLine("UI DSP selection, automatic levels, routing, offline preview, enrollment, levels, cancel, close OK");
 
 sealed class FakeAudio : IAudio
 {
-    public bool Cable, Installed;
+    public bool Cable, Installed, FailConnect, NoInput;
+    public int Connections;
+    public string? ConnectedMic { get; private set; }
     public UsbIdentity? Identity { get; private set; }
     public void SetIdentity(UsbIdentity? identity) => Identity = identity;
     public Request? Last;
-    public Endpoints List() => new([new("webcam", "Webcam"), new("mic","マイク (USB Audio Device)")],
+    public Endpoints List() => new(NoInput ? [] : [new("webcam", "Webcam"), new("mic","マイク (USB Audio Device)")],
         [UsbAudio.Route(Installed, Identity),
             ..(Cable ? new Device[] {new("vb","CABLE Input (VB-Audio Virtual Cable)")} : [])], "mic");
     public float[]? Run(Request r, Action<Update> report, CancellationToken stop)
     {
         Last = r;
+        if (r.Job == Job.Connect)
+        {
+            ++Connections;
+            if (FailConnect) throw new IOException("USBip 接続エラー");
+            ConnectedMic = "マイク (2- SumiMic)";
+            return null;
+        }
         if (r.Job == Job.Enroll) return Enumerable.Repeat(.12f, 48000).ToArray();
         if (r.Job == Job.Test) report(new("試聴中", "", TimeMs: 12));
         if (r.Job == Job.Stream)
@@ -200,4 +321,13 @@ sealed class FakeAudio : IAudio
         }
         return null;
     }
+}
+
+sealed class MemoryVoice : IVoiceStore
+{
+    private byte[]? _blob;
+    public bool Exists => _blob != null;
+    public VoiceProfile? Load() => _blob == null ? null : VoiceStore.Decode(_blob);
+    public void Save(VoiceProfile profile) => _blob = VoiceStore.Encode(profile);
+    public void Delete() => _blob = null;
 }

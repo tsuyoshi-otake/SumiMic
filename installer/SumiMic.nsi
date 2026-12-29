@@ -8,6 +8,7 @@ CRCCheck force
 !include "MUI2.nsh"
 !include "nsDialogs.nsh"
 !include "WinVer.nsh"
+!include "FileFunc.nsh"
 !include "payload.nsh"
 !include "StrFunc.nsh"
 ${StrLoc}
@@ -38,6 +39,9 @@ Var Summary
 Var StatusCode
 Var Bold
 Var Launch
+Var Upgrade
+Var Background
+Var VoiceResult
 Var UsbVid
 Var UsbPid
 Var VidEdit
@@ -48,7 +52,7 @@ Page custom SelectMode ModeSelected
 Page custom ConfigureId IdSelected
 !insertmacro MUI_PAGE_INSTFILES
 Page custom FinishDisplay FinishLeave
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "SumiMic 本体と付属ファイルをこのユーザーから削除します。USBip は他のアプリでも使えるため残ります。不要な場合は Windows の「インストールされているアプリ」から別途削除できます。"
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "SumiMic 本体と保存した声、設定をこのユーザーから削除します。USBip は他のアプリでも使えるため残ります。不要な場合は Windows の「インストールされているアプリ」から別途削除できます。"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Japanese"
@@ -58,7 +62,7 @@ Page custom FinishDisplay FinishLeave
   ClearErrors
   FileOpen $0 "$INSTDIR\SumiMic.exe" a
   IfErrors 0 canWrite
-  MessageBox MB_ICONEXCLAMATION|MB_OK "SumiMic を終了してからもう一度お試しください。" /SD IDOK
+  MessageBox MB_ICONEXCLAMATION|MB_OK "タスクトレイの SumiMic を右クリックし「終了」を選んでからもう一度お試しください。" /SD IDOK
   SetErrorLevel 32
   Abort
   canWrite:
@@ -71,12 +75,38 @@ Function .onInit
   SetRegView 64
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\SumiMic"
   SetAutoClose true
-  ; A silent /S installation has no choice page, so it is always app-only.
+  ; Only ModeSelected can enable USBip. Silent /S skips the choice page.
   StrCpy $Mode "app"
   ${IfNot} ${AtLeastBuild} 18362
     MessageBox MB_ICONEXCLAMATION|MB_OK "Windows 10 バージョン 1903 以降の x64 環境が必要です。" /SD IDOK
     SetErrorLevel 1150
     Abort
+  ${EndIf}
+  ; An in-app update exits SumiMic immediately after starting setup.
+  ; Let the process release its executable before the normal lock check.
+  ${If} ${Silent}
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/UPDATE" $1
+    ${IfNot} ${Errors}
+      StrCpy $Upgrade 1
+      ClearErrors
+      ${GetOptions} $0 "/TRAY" $1
+      ${IfNot} ${Errors}
+        StrCpy $Background 1
+      ${EndIf}
+      StrCpy $2 0
+      ${Do}
+        Sleep 250
+        ClearErrors
+        FileOpen $1 "$INSTDIR\SumiMic.exe" a
+        ${IfNot} ${Errors}
+          FileClose $1
+          ${ExitDo}
+        ${EndIf}
+        IntOp $2 $2 + 1
+      ${LoopWhile} $2 < 60
+    ${EndIf}
   ${EndIf}
   !insertmacro CheckClosed
   ReadRegStr $0 HKCU "${SETTINGS}" "UsbId"
@@ -96,7 +126,7 @@ Function .onInit
 FunctionEnd
 
 Function SelectMode
-  !insertmacro MUI_HEADER_TEXT "インストールする機能を選択" "マイクのノイズ除去と自動音量調整   /   Windows x64 個人テスト用"
+  !insertmacro MUI_HEADER_TEXT "インストールする機能を選択" "最後に声を登録できます。録音はボタンを押すまで始まりません。"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
@@ -105,6 +135,7 @@ Function SelectMode
   ${NSD_CreateRadioButton} 0 0 100% 14u "SumiMic と仮想マイクを設定する（USBip・Teams / Discord 用）"
   Pop $Radio
   SendMessage $Radio ${WM_SETFONT} $Bold 1
+  ${NSD_Check} $Radio
   ${If} ${FileExists} "$PROGRAMFILES64\USBip\usbip.exe"
     ${NSD_CreateLabel} 11u 16u 96% 34u "既存の USBip を使用します。次の画面で仮想マイクの USB ID を設定します。"
     Pop $0
@@ -118,11 +149,6 @@ Function SelectMode
   ${NSD_CreateRadioButton} 0 53u 100% 14u "SumiMic 本体のみ（試聴・導入済みの VB-CABLE 用）"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $Bold 1
-  ${If} $Mode == "app"
-    ${NSD_Check} $0
-  ${Else}
-    ${NSD_Check} $Radio
-  ${EndIf}
   ${NSD_CreateLabel} 11u 69u 96% 18u "管理者権限は不要です。後から仮想マイクを追加できます。"
   Pop $0
   ${NSD_CreateLabel} 0 130u 100% 11u "インストール先　$INSTDIR"
@@ -242,6 +268,9 @@ Section "SumiMic"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\SumiMic.lnk" "$INSTDIR\SumiMic.exe"
+  ${If} $Upgrade != 1
+    CreateShortcut "$DESKTOP\SumiMic.lnk" "$INSTDIR\SumiMic.exe"
+  ${EndIf}
   WriteRegStr HKCU "${ARP}" "DisplayName" "SumiMic"
   WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\SumiMic.exe"
@@ -277,7 +306,7 @@ Section "SumiMic"
       ${EndIf}
     ${EndIf}
     ${If} $StatusCode == 0
-      StrCpy $Summary "USBip クライアントを確認しました。SumiMic で「送信を開始」を押した後、Teams / Discord のマイクに SumiMic を選んでください。"
+      StrCpy $Summary "USBip クライアントを確認しました。SumiMic を開き、Teams / Discord のマイクに SumiMic を選びます。「送信を開始」まで無音です。"
     ${ElseIf} $StatusCode == 3010
       StrCpy $Summary "仮想マイクを使うには Windows の再起動が必要です。作業を保存し、再起動後に SumiMic を開いてください。"
     ${ElseIf} $StatusCode == 1223
@@ -290,10 +319,27 @@ Section "SumiMic"
       StrCpy $Summary "仮想マイクの追加を確認できませんでした（$StatusCode）。本体の試聴は使えます。「仮想マイクの準備」から再試行できます。"
     ${EndIf}
   ${EndIf}
+  ${If} $Upgrade == 1
+    ${If} $Background == 1
+      Exec '"$INSTDIR\SumiMic.exe" --tray'
+    ${Else}
+      Exec '"$INSTDIR\SumiMic.exe"'
+    ${EndIf}
+  ${ElseIfNot} ${Silent}
+    ; Setup-only mode has no route to a live call. Skip preserves any prior profile.
+    DetailPrint "声の登録画面を開いています。"
+    HideWindow
+    ClearErrors
+    ExecWait '"$INSTDIR\SumiMic.exe" --setup-voice' $VoiceResult
+    ${If} ${Errors}
+      StrCpy $VoiceResult 1
+    ${EndIf}
+    BringToFront
+  ${EndIf}
 SectionEnd
 
 Function FinishDisplay
-  !insertmacro MUI_HEADER_TEXT "SumiMic 本体のインストールが完了しました" "スタートメニューから SumiMic を開けます。"
+  !insertmacro MUI_HEADER_TEXT "SumiMic 本体のインストールが完了しました" "デスクトップとスタートメニューから SumiMic を開けます。"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
@@ -302,7 +348,14 @@ Function FinishDisplay
   ${NSD_CreateLabel} 0 3u 100% 43u "$Summary"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $Bold 1
-  ${NSD_CreateLabel} 0 54u 100% 42u "初めて使うときは、ヘッドホンで「4秒録音して試聴」をお試しください。通話中は SumiMic を開いたままにします。終了前に通話をミュートしてください。"
+  ${If} $VoiceResult == 0
+    StrCpy $1 "声を保存しました。「自分の声だけを残す」で使えます。"
+  ${ElseIf} $VoiceResult == 2
+    StrCpy $1 "声の登録は変更していません。後からアプリで登録できます。"
+  ${Else}
+    StrCpy $1 "声の登録画面を終了しました。アプリで登録を確認してください。"
+  ${EndIf}
+  ${NSD_CreateLabel} 0 51u 100% 52u "$1$\r$\n× でトレイに格納しても送信は続きます。終了するにはトレイのアイコンを右クリックし「終了」を選びます。"
   Pop $0
   ${If} $StatusCode == 0
     ${NSD_CreateCheckBox} 0 111u 100% 15u "SumiMic を開く"
@@ -338,7 +391,18 @@ Section "Uninstall"
   ; Never remove a shared USB driver or recurse through user-added files.
   !insertmacro UninstallPayload
   DeleteRegValue HKCU "${SETTINGS}" "UsbId"
+  DeleteRegValue HKCU "${SETTINGS}" "Light"
+  DeleteRegValue HKCU "${SETTINGS}" "CheckUpdates"
+  DeleteRegValue HKCU "${SETTINGS}" "AutoInstall"
   DeleteRegKey /ifempty HKCU "${SETTINGS}"
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SumiMic"
+  ${If} $0 == '"$INSTDIR\SumiMic.exe" --tray'
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SumiMic"
+  ${EndIf}
+  Delete "$LOCALAPPDATA\SumiMic\voice-v1.dat"
+  RMDir "$LOCALAPPDATA\SumiMic\Updates"
+  RMDir "$LOCALAPPDATA\SumiMic"
+  Delete "$DESKTOP\SumiMic.lnk"
   Delete "$SMPROGRAMS\SumiMic.lnk"
   DeleteRegKey HKCU "${ARP}"
   Delete "$INSTDIR\Uninstall.exe"

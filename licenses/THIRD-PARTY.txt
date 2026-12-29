@@ -1,4 +1,4 @@
-SumiMic 0.6.0 third-party components
+SumiMic 0.7.0 third-party components
 
 DPDFNet2 48 kHz HR, Ceva-IP (Apache License 2.0)
 https://github.com/ceva-ip/DPDFNet
@@ -17,7 +17,7 @@ No demo recordings, training data or web demo are included.
 
 Microsoft.ML.OnnxRuntime 1.32.0 and managed bindings (MIT)
 https://github.com/microsoft/onnxruntime
-.NET runtime (MIT) and System.Numerics.Tensors 9.0.0 (MIT)
+.NET runtime, System.Security.Cryptography.ProtectedData 10.0.16 and System.Numerics.Tensors 9.0.0 (MIT)
 https://github.com/dotnet/runtime
 Their license and third-party notices accompany the Windows build.
 

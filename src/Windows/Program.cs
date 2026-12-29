@@ -1,32 +1,70 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
-using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("SumiMic.ViewCheck")]
 namespace SumiMic;
 
-public sealed class App : Application
+public sealed partial class App : Application
 {
+    private static EventWaitHandle? _activate;
+
     [STAThread]
     public static int Main(string[] args)
     {
-        // Called only for the microphone option on the interactive setup page.
         if (args is [DriverSetup.Argument])
             return (int)DriverSetup.Install().GetAwaiter().GetResult();
+        // The setup wizard runs only when the installer has closed the app.
+        // A second desktop launch activates the existing tray instance.
+        using var signal = args is ["--setup-voice"] ? null : OpenInstance(args);
+        if (signal == null && args is not ["--setup-voice"]) return 0;
+        _activate = signal;
         return AppBuilder.Configure<App>().UseWin32().UseSkia().StartWithClassicDesktopLifetime(args);
     }
+
+    private static EventWaitHandle? OpenInstance(string[] args)
+    {
+        var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SumiMic.ShowWindow", out bool first);
+        if (first) return signal;
+        if (args is not ["--tray"]) signal.Set();
+        signal.Dispose();
+        return null;
+    }
+
     public override void Initialize()
     {
-        RequestedThemeVariant = ThemeVariant.Light;
-        Styles.Add(new FluentTheme());
+        AvaloniaXamlLoader.Load(this);
+        RequestedThemeVariant = DesktopSettings.Read("Light") ? ThemeVariant.Light : ThemeVariant.Dark;
     }
 
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow(new WindowsAudio());
+        {
+            desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            if (desktop.Args is ["--setup-voice"])
+            {
+                var wizard = new VoiceSetup();
+                desktop.MainWindow = wizard;
+                desktop.Exit += (_, e) => e.ApplicationExitCode = wizard.Saved ? 0 : 2;
+            }
+            else
+            {
+                var main = new MainWindow();
+                main.EnableDesktop(desktop.Args is ["--tray"]);
+                desktop.MainWindow = main;
+                if (_activate != null)
+                {
+                    var wait = ThreadPool.RegisterWaitForSingleObject(_activate,
+                        (_, _) => Dispatcher.UIThread.Post(main.RestoreWindow), null, Timeout.Infinite, false);
+                    desktop.Exit += (_, _) => wait.Unregister(null);
+                }
+            }
+        }
         base.OnFrameworkInitializationCompleted();
     }
 }
