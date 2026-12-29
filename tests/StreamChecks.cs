@@ -77,21 +77,21 @@ static class StreamChecks
     // Same FIR coefficients, block and history as the SSE2 path.
     private static void Scalar(float[] input, float[] output, float[] history)
     {
-        input.CopyTo(history, 95);
         var taps = Converter3.LowPass;
+        input.CopyTo(history, taps.Length - 1);
         for (int i = 0; i < output.Length; i++)
         {
             float v = 0;
             for (int j = 0; j < taps.Length; j++) v += taps[j] * history[2+3*i+j];
             output[i] = v;
         }
-        Array.Copy(history, input.Length, history, 0, 95);
+        Array.Copy(history, input.Length, history, 0, taps.Length - 1);
     }
 
     public static void Benchmark(float[] signal)
     {
         var x = signal[..1920];
-        float[] a = new float[640], b = new float[640], h = new float[2015];
+        float[] a = new float[640], b = new float[640], h = new float[x.Length + Converter3.LowPass.Length - 1];
         var model = new Converter3(x.Length, Dsp.Get());
         for (int i = 0; i < 300; ++i) { Scalar(x,a,h); model.Down(x,b); }
         Require(a.Zip(b).All(p=>Math.Abs(p.First-p.Second) < 2e-7), "FIR vs scalar");

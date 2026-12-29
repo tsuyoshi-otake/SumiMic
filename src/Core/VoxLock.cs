@@ -5,6 +5,7 @@ namespace SumiMic.Core;
 public sealed class VoxLock : IFilter
 {
     private readonly VoxStream _model;
+    private readonly VoiceResidual _residual = new();
     private readonly OutputLevel _level;
     public float CorrectionDb => _level.CorrectionDb;
     private readonly Converter3 _decimator, _interpolator;
@@ -29,6 +30,7 @@ public sealed class VoxLock : IFilter
         if (input.Length != BlockSamples || output.Length != BlockSamples) throw new ArgumentException();
         _decimator.Down(input, _low);
         _model.Process(_low, _clean);
+        _residual.Apply(_low, _clean);
         _interpolator.Up(_clean, output);
         // No dry path in speaker mode, even at minimum strength or during stalls.
         return _level.Apply(output, _silence, 1, gain, autoLevel);
@@ -41,7 +43,7 @@ public sealed class VoxLock : IFilter
 // state ping-pongs between two sets of buffers for the lifetime of the call.
 internal sealed unsafe class VoxStream : IDisposable
 {
-    private const int Hop = 128, Tail = 384;
+    internal const int Hop = 128, Tail = 384;
     private readonly int _length;
     private readonly Dsp _dsp;
     private readonly Network _net;

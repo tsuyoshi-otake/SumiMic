@@ -191,41 +191,68 @@ internal sealed unsafe class Stft(Dsp dsp)
 
 internal sealed unsafe class Converter3(int maxBlock48, Dsp dsp)
 {
-    private static readonly float[] Low = new float[96], High = new float[96];
+    // Two adjacent 96-tap partial dot products use the existing SSE2/AVX
+    // kernels. For interpolation each half contains three 32-tap phases.
+    private const int Half = 96, Taps = 2 * Half, Phase = Half / 3;
+    // Two linear-phase stages minus the two samples skipped by sm_down3.
+    internal const int RoundTripDelay = Taps - 1 - 2;
+    private static readonly float[] Low = new float[Taps], High = new float[Taps];
     internal static ReadOnlySpan<float> LowPass => Low;
-    private readonly float[] _history = new float[maxBlock48 + 95];
+    private readonly float[] _history = new float[maxBlock48 + Taps - 1];
 
     static Converter3()
     {
-        // Symmetric 96-tap Blackman lowpass. The reverse chronological
-        // coefficients below are stored in input order for forward loads.
+        // Doubling the Blackman window halves the transition band. Keep
+        // consonants near 7 kHz while still rolling off before 8 kHz.
         double sum = 0;
-        for (int i = 0; i < 96; i++)
+        for (int i = 0; i < Taps; i++)
         {
-            double x = Math.PI * (i - 47.5), a = 2 * Math.PI * i / 95;
-            Low[i] = (float)(Math.Sin(x * (2 * 7000.0 / 48000)) / x *
+            double x = Math.PI * (i - (Taps - 1) / 2.0), a = 2 * Math.PI * i / (Taps - 1);
+            Low[i] = (float)(Math.Sin(x * (2 * 7500.0 / 48000)) / x *
                              (.42 - .5 * Math.Cos(a) + .08 * Math.Cos(2 * a)));
             sum += Low[i];
         }
-        for (int i = 0; i < 96; i++) Low[i] /= (float)sum;
-        for (int phase = 0; phase < 3; phase++)
-            for (int i = 0; i < 32; i++)
-                High[phase * 32 + i] = 3 * Low[(31 - i) * 3 + phase];
+        for (int i = 0; i < Taps; i++) Low[i] /= (float)sum;
+        for (int part = 0; part < 2; part++)
+            for (int phase = 0; phase < 3; phase++)
+                for (int i = 0; i < Phase; i++)
+                    High[part * Half + phase * Phase + i] = 3 * Low[((2 - part) * Phase - 1 - i) * 3 + phase];
     }
 
     public void Down(ReadOnlySpan<float> x, Span<float> y)
     {
-        if (x.Length != y.Length * 3 || x.Length + 95 > _history.Length) throw new ArgumentException();
-        x.CopyTo(_history.AsSpan(95));
-        fixed (float* a = _history, b = y, h = Low) dsp.Down(a, b, h, y.Length);
-        _history.AsSpan(x.Length, 95).CopyTo(_history);
+        if (x.Length != y.Length * 3 || x.Length > maxBlock48) throw new ArgumentException();
+        Filter(x, y, true);
     }
 
     public void Up(ReadOnlySpan<float> x, Span<float> y)
     {
-        if (x.Length * 3 != y.Length || x.Length + 31 > _history.Length) throw new ArgumentException();
-        x.CopyTo(_history.AsSpan(31));
-        fixed (float* a = _history, b = y, h = High) dsp.Up(a, b, h, x.Length);
-        _history.AsSpan(x.Length, 31).CopyTo(_history);
+        if (x.Length * 3 != y.Length || y.Length > maxBlock48) throw new ArgumentException();
+        Filter(x, y, false);
+    }
+
+    private void Filter(ReadOnlySpan<float> input, Span<float> output, bool down)
+    {
+        int history = (down ? Taps : Taps / 3) - 1;
+        int stride = down ? 3 : 1, width = down ? 1 : 3;
+        int length = input.Length / stride;
+        input.CopyTo(_history.AsSpan(history));
+        // Fixed scratch space even when processing the whole enrollment clip.
+        const int chunk = 640;
+        float* other = stackalloc float[chunk * 3];
+        var kernel = down ? dsp.Down : dsp.Up;
+        fixed (float* x = _history, y = output, h = down ? Low : High)
+        {
+            for (int i = 0; i < length; i += chunk)
+            {
+                int n = Math.Min(chunk, length - i);
+                float* src = x + i * stride;
+                float* dest = y + i * width;
+                kernel(src, dest, h, n);
+                kernel(src + (down ? Half : Phase), other, h + Half, n);
+                for (int j = 0; j < n * width; j++) dest[j] += other[j];
+            }
+        }
+        _history.AsSpan(input.Length, history).CopyTo(_history);
     }
 }

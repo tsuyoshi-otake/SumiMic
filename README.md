@@ -1,14 +1,16 @@
 <img src="src/Windows/Logo.png" alt="" width="72" height="72">
 
-# SumiMic 0.7.2
+# SumiMic 0.7.3
 
 SumiMic は Microsoft Teams や Discord で使える Windows x64 向けの仮想マイクアプリ（試作版）です。既定の「自分の声だけを残す」で周囲の話し声を抑えます。打鍵音や空調音も気になるときは「環境音を抑える」を追加でオンにできます。音声は端末内で処理します。NVIDIA 製 GPU や RTX Voice は不要です。
 
-**[Windows x64 インストーラーをダウンロード](https://github.com/tsuyoshi-otake/SumiMic/releases/download/v0.7.2/SumiMic-0.7.2-Setup-x64.exe)**　[リリースノートと SHA-256](https://github.com/tsuyoshi-otake/SumiMic/releases/tag/v0.7.2)
+**[Windows x64 インストーラーをダウンロード](https://github.com/tsuyoshi-otake/SumiMic/releases/download/v0.7.3/SumiMic-0.7.3-Setup-x64.exe)**　[リリースノートと SHA-256](https://github.com/tsuyoshi-otake/SumiMic/releases/tag/v0.7.3)
 
-v0.7.0 または v0.7.1 をお使いの方は、通話を終えて送信を停止し、画面右上の「アップデート」を押してください。保存した声、テーマ設定、USB ID を引き継ぎます。
+v0.7.0〜v0.7.2 をお使いの方は、通話や配信を終えて送信を停止し、画面右上の「アップデート」を押してください。保存した声、テーマ設定、USB ID を引き継ぎます。
 
-**v0.7.2 では、送信したまま終了すると次の起動時にマイクが開き、送信を自動で再開します。** 更新後の初回は「送信を開始」を押すまで送信しません。次回はオフにしたい場合は終了前に「送信を停止」を押してください。[自動再開を無効にする方法](#resume)
+**v0.7.3 は「自分の声だけを残す」の音質を改善しました。** 子音の高い周波数成分を残しやすくし、発話の合間にかすかに残る話し声を弱めます。追加の設定や声の再登録は不要です。[音声比較の結果と限界](VERIFICATION.md#voice-quality)
+
+送信したまま終了すると、次の起動時に同じマイクで送信を自動再開します。次回はオフにしたい場合は、終了前に「送信を停止」を押してください。[自動再開を無効にする方法](#resume)
 
 Windows の USB Audio と同梱の [USBip-win2](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) で仮想マイクを構成できます。VB-CABLE は不要です。初期候補の [USB ID](#usb-id) は個人テスト専用です。Windows 実機での認識と実際の通話は未確認です。[検証の範囲](VERIFICATION.md) を確認してください。
 
@@ -18,7 +20,7 @@ Windows の USB Audio と同梱の [USBip-win2](https://github.com/vadimgrn/usbi
 
 [セットアップの選択画面](docs/SumiMic-setup.png)
 
-**SumiMic-0.7.2-Setup-x64.exe の1本で、本体と仮想マイクを導入できます。** .NET、音声処理ライブラリ、両モデル、USBip の公式インストーラーを同梱しています。SumiMic 本体と統合セットアップは未署名です。入手元と SHA-256 を確認してください。
+**SumiMic-0.7.3-Setup-x64.exe の1本で、本体と仮想マイクを導入できます。** .NET、音声処理ライブラリ、両モデル、USBip の公式インストーラーを同梱しています。SumiMic 本体と統合セットアップは未署名です。入手元と SHA-256 を確認してください。
 
 1. USBip の開発元は [復元ポイントの事前作成](https://github.com/vadimgrn/usbip-win2/blob/v.0.9.8.1/README.md#install-usbip) を推奨しています。**導入中は USB 3.0 ハブが再起動して接続機器が一時的に切れます。** ファイル転送、通話、録音を終了し、管理対象 PC では組織の許可を確認してください。
 2. 初期選択は「SumiMic と仮想マイクを設定する」（USBip）です。通話で使う場合はそのまま「次へ」を押します。SumiMic は現在のユーザー用に `%LOCALAPPDATA%\Programs\SumiMic` に入ります。
@@ -58,7 +60,7 @@ VB-CABLE を導入済みなら、USBip を導入せずに出力先を CABLE Inpu
 
 Windows で Teams と Discord の両方から選べる独立した録音デバイスを提供するため、現在の SumiMic は仮想マイクを選んだときに USBip を利用します。本体だけなら試聴ができ、既に VB-CABLE がある場合はそれを送信に使えます。仮想デバイスの追加が禁止されている PC では、Teams と Discord の内蔵ノイズ抑制も選択肢です。その場合は SumiMic のモデルを通りません。
 
-専用の仮想オーディオドライバーを通常設定の Windows 10 / 11 x64 で配布するには、原則として [Microsoft のドライバー署名](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-reqs) が必要です。0.7.2 には独自のカーネルドライバーを含めていません。
+専用の仮想オーディオドライバーを通常設定の Windows 10 / 11 x64 で配布するには、原則として [Microsoft のドライバー署名](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-reqs) が必要です。0.7.3 には独自のカーネルドライバーを含めていません。
 
 ## ノイズ除去モード
 
@@ -70,6 +72,14 @@ Windows で Teams と Discord の両方から選べる独立した録音デバ�
 | 自分の声だけを残す | 周囲の人の話し声を抑えたいとき | [VoxLock v2](https://huggingface.co/arbazsiddiqui/voxlock) が登録した声を抽出。内部16 kHz。標準は80 ms、低遅延は40 ms、省CPUは160 msです。 |
 
 [両方オン](src/Core/CombinedFilter.cs) では VoxLock が登録した声を先に抽出し、DPDFNet2 が10 ms単位で残った環境音を抑えます。除去の強さを0%にしても声の抽出は有効です。音量補正は最後の1回だけです。DPDFNet2 の分だけ約50 msの処理上の遅延が加わり、CPU とメモリ使用量も増えます。音切れや声のこもりが出る場合は「環境音を抑える」をオフにして比較してください。
+
+### 配信で自分の声を聞き取りやすくするには
+
+「自分の声だけを残す」をオンにし、まずは「標準　80 ms」と出力音量100%で「4秒録音して試聴」を押します。普段の声で話し、サ行や小さな語尾を確認します。周囲の話し声も含めて登録してしまった場合は、静かなところで声を録り直してください。
+
+v0.7.3 では、48 kHz と 16 kHz の変換で子音の高域が弱くなるのを抑えます。変換による遅延は往復で約3.94 ms（従来より2 ms増）です。VoxLock は引き続き内部16 kHz で動作します。8 kHz を超える原音は復元しません。声の抽出結果に未処理のマイク音を混ぜることもありません。
+
+[残留音の補正](src/Core/VoiceResidual.cs) は、VoxLock がすでに十分に弱めた小さな音が続く場合にだけ働きます。小声を音量だけで切らず、短い語尾を保護するため、最初の96 msは補正しません。この判定のために音声を待たせることはありません。
 
 ## 声の登録と保存
 
@@ -140,7 +150,7 @@ VoxLock の「処理単位」は、最初は「標準　80 ms」で試してく�
 
 ## 実装
 
-- [native/sumidsp.S](native/sumidsp.S) に共通処理と SSE2 版、[native/wide.inc](native/wide.inc) に AVX2 と AVX-512F 版を実装しました。960点の FFT、逆変換、両モデルのオーバーラップ加算、96タップ FIR による48↔16 kHz変換、ミックス、クリップ、ピーク検出を処理します。不規則な入力の並べ替えは共通です。
+- [native/sumidsp.S](native/sumidsp.S) に共通処理と SSE2 版、[native/wide.inc](native/wide.inc) に AVX2 と AVX-512F 版を実装しました。960点の FFT、逆変換、両モデルのオーバーラップ加算、192タップ FIR による48↔16 kHz変換（96タップの演算を2回）、ミックス、クリップ、ピーク検出を処理します。不規則な入力の並べ替えは共通です。
 - [native/levels.inc](native/levels.inc) で二乗和の計算とゲインの線形補間を3方式に対応させました。[OutputLevel.cs](src/Core/OutputLevel.cs) がフレームごとに補正量を決定します。[native/playout.inc](native/playout.inc) でステレオ出力と補正位置の探索を処理します。DLL には Windows x64 呼び出し規約の32関数があり、[DspMode.cs](src/Core/DspMode.cs) と [NativeDsp.cs](src/Core/NativeDsp.cs) が実行環境に対応した関数だけを選びます。
 - [src/Core](src/Core) に C# の推論制御、ストリーム状態、係数テーブル、音量調整、有限長の音声キューがあります。モデル計算には ONNX Runtime 1.32.0 の CPU 実行プロバイダーを使います。推論用メモリは最初に割り当て、入出力を OrtIoBinding で固定します。初回と通常時、再帰状態を入れ替える方向ごとに用意した設定を再利用します。2モデルは切り替え式です。
 - [src/Windows](src/Windows) は Avalonia と NAudio WASAPI の共有モードを使います。48 kHz のモノラル入力を処理します。試聴は録音デバイスを閉じた後に既定の再生先に出力します。試聴中は録音バッファーを再利用し、ステレオ化は再生時に必要な分だけ行います。
@@ -165,7 +175,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\build.py
 ```
 
-ビルドスクリプトは Hugging Face の固定リビジョンから3ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した3モデルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.7.2-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
+ビルドスクリプトは Hugging Face の固定リビジョンから3ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した3モデルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.7.3-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
 
 統合 EXE はポータブル版を作った後、amd64-unicode のスタブとプラグインを備えた NSIS 3.11 の makensis を PATH に追加して生成します。Debian 13 の nsis と nsis-common で確認しました。
 
@@ -173,7 +183,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\setup.py
 ```
 
-出力は dist/SumiMic-0.7.2-Setup-x64.exe です。ビルド時にポータブル版を一時展開し、同じファイル一覧からインストールと削除の対象を生成します。セットアップの /S はアプリとショートカットを導入し、声の登録を開きません。ドライバーの追加には画面上の選択と管理者承認が必要です。
+出力は dist/SumiMic-0.7.3-Setup-x64.exe です。ビルド時にポータブル版を一時展開し、同じファイル一覧からインストールと削除の対象を生成します。セットアップの /S はアプリとショートカットを導入し、声の登録を開きません。ドライバーの追加には画面上の選択と管理者承認が必要です。
 
 ### テスト
 

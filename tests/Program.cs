@@ -69,6 +69,7 @@ for (int n = 0; n + 960 <= signal.Length; n += 480)
 }
 SimdChecks.Verify(signal);
 LevelChecks.Run();
+VoiceQualityChecks.Run();
 var clip = new float[] { 1.2f, -.5f, float.NaN, -.25f };
 float peak = selected.Mix(clip, new float[4], 1, 0);
 Require(peak == .985f && clip[2] == 0, "clip and peak");
@@ -185,9 +186,10 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
         if (data != null)
         {
             float[] target = Read(Path.Combine(data,"target48.f32"));
-            double best = Enumerable.Range(1236,20).Max(d=>Snr(target.AsSpan(0,target.Length-d), y.AsSpan(d)));
-            Console.WriteLine($"Voice {ms} ms through 48k I/O vs target {best:F1} dB");
-            Require(best > 6, "did not isolate the target");
+            int delay = VoxStream.Tail * 3 + Converter3.RoundTripDelay;
+            double aligned = Snr(target.AsSpan(0,target.Length-delay), y.AsSpan(delay,target.Length-delay));
+            Console.WriteLine($"Voice {ms} ms through 48k I/O vs target {aligned:F1} dB");
+            Require(aligned > 6, "did not isolate the target");
         }
         var boosted = new float[size * 3];
         for (int i = 0; i < boosted.Length; i += size)
