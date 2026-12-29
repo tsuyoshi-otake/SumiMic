@@ -15,9 +15,9 @@ public sealed class AudioPump : IDisposable
     private readonly Thread _worker;
     private readonly bool _onDemand;
     private bool _stopped, _reading, _reset, _suspended;
-    private readonly int _idleMs;
+    private readonly int _idleMs, _blockSamples;
     private const int ReaderTimeoutMs = 200, StandbyMs = 30_000;
-    internal int BlockMs => _filter.BlockSamples / 48;
+    internal int BlockMs => _blockSamples / 48;
     private Exception? _failure;
     private float _inPeak, _outPeak;
     private double _ms;
@@ -39,7 +39,7 @@ public sealed class AudioPump : IDisposable
         AutoLevel = autoLevel;
         Strength = Math.Clamp(strength, 0, 1);
         Gain = Math.Clamp(gain, 0, 2);
-        int block = filter.BlockSamples;
+        int block = _blockSamples = filter.BlockSamples;
         // Capacity covers short scheduling stalls. It is not a startup delay.
         _capture = new SampleQueue(PlayoutBuffer.Capacity(block));
         _playback = new PlayoutBuffer(block, Dsp.Get(mode));
@@ -128,7 +128,7 @@ public sealed class AudioPump : IDisposable
             // the model. A visible stop is preferable to passing raw speech.
             if (input.Length > _capture.Free)
             {
-                Fail(new InvalidOperationException(_filter.BlockSamples switch
+                Fail(new InvalidOperationException(_blockSamples switch
                 {
                     1920 => "処理が追いつきません。VoxLock の「標準　80 ms」を試してください。",
                     3840 => "処理が追いつきません。VoxLock の「省CPU　160 ms」を試してください。",
@@ -136,8 +136,11 @@ public sealed class AudioPump : IDisposable
                 }));
                 return;
             }
+            // Wake once per complete inference block. Partial WASAPI packets
+            // cannot be processed yet. Stop, reset and USB wake signal separately.
+            bool incomplete = _capture.Count < _blockSamples;
             _capture.Write(input);
-            Monitor.Pulse(_gate);
+            if (incomplete && _capture.Count >= _blockSamples) Monitor.Pulse(_gate);
         }
     }
 
@@ -190,7 +193,7 @@ public sealed class AudioPump : IDisposable
 
     private void Work()
     {
-        int n = _filter.BlockSamples;
+        int n = _blockSamples;
         var x = new float[n];
         var y = new float[n];
         var idle = _onDemand ? _filter as IIdleFilter : null;

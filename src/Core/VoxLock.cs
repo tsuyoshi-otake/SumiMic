@@ -18,6 +18,10 @@ public sealed class VoxLock : IFilter, IStreamReset, IIdleFilter
 
     public VoxLock(string folder, float[] sample, int milliseconds = 80, int threads = 1,
         DspMode mode = DspMode.Auto, VoiceSeparation separation = VoiceSeparation.Standard)
+        : this(folder, sample, milliseconds, threads, mode, separation, null) { }
+
+    internal VoxLock(string folder, float[] sample, int milliseconds, int threads, DspMode mode,
+        VoiceSeparation separation, VoiceEnrollment? enrollment)
     {
         if (milliseconds is not (40 or 80 or 160)) throw new ArgumentOutOfRangeException(nameof(milliseconds));
         var dsp = Dsp.Get(mode);
@@ -29,7 +33,7 @@ public sealed class VoxLock : IFilter, IStreamReset, IIdleFilter
         _interpolator = new Converter3(BlockSamples, dsp);
         if (!Enum.IsDefined(separation)) throw new ArgumentOutOfRangeException(nameof(separation));
         if (separation == VoiceSeparation.Focus) _overlap = new VoiceOverlap(sample, BlockSamples);
-        _model = new VoxStream(folder, sample, _low.Length, threads, dsp, separation == VoiceSeparation.MultiTalker);
+        _model = new VoxStream(folder, sample, _low.Length, threads, dsp, separation == VoiceSeparation.MultiTalker, enrollment);
     }
 
     public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel = false)
@@ -73,6 +77,7 @@ internal sealed unsafe class VoxStream : IDisposable
     private readonly int _length;
     private readonly Dsp _dsp;
     private readonly Network _net;
+    private readonly VoiceEnrollment? _ownedEnrollment;
     private readonly Network.Binding _initial, _afterFirst;
     private readonly OrtValue _h0, _c0, _h1, _c1;
     private Network.Binding _current, _next;
@@ -98,7 +103,8 @@ internal sealed unsafe class VoxStream : IDisposable
         return g;
     }
 
-    internal VoxStream(string folder, float[] voice, int length, int threads, Dsp dsp, bool multiTalker = false)
+    internal VoxStream(string folder, float[] voice, int length, int threads, Dsp dsp, bool multiTalker = false,
+        VoiceEnrollment? enrollment = null)
     {
         if (voice.Length != 48000 || length is not (640 or 1280 or 2560) || threads is < 1 or > 4)
             throw new ArgumentException("VoxLock の声の見本またはブロック長が不正です。");
@@ -116,12 +122,8 @@ internal sealed unsafe class VoxStream : IDisposable
         _net = new Network(Path.Combine(folder, prefix + "chunk_int8.onnx"), threads, memoryPattern: !multiTalker);
         try
         {
-            var profile = _net.Zeros(257, 376);
-            var key = _net.Zeros(32, 2, 64, 298);
-            var value = _net.Zeros(32, 2, 298, 64);
-            using (var enroll = new Network(Path.Combine(folder, prefix + "enroll.onnx"), threads, oneShot: true))
-                enroll.Run(enroll.Prepare(["enroll"], [enroll.Bind(voice, 1, voice.Length)],
-                    ["enroll_n", "k", "v"], [profile, key, value]));
+            if (enrollment == null) enrollment = _ownedEnrollment = new VoiceEnrollment();
+            var (profile, key, value) = enrollment.Get(Path.Combine(folder, prefix + "enroll.onnx"), voice, threads);
 
             var h0 = _h0 = _net.Zeros(6, 32, 256);
             var c0 = _c0 = _net.Zeros(6, 32, 256);
@@ -135,7 +137,7 @@ internal sealed unsafe class VoxStream : IDisposable
             _current = _afterFirst = _net.Prepare(Names, [wav, profile, key, value, h1, c1], Results, [frames, h0, c0]);
             _next = _net.Prepare(Names, [wav, profile, key, value, h0, c0], Results, [frames, h1, c1]);
         }
-        catch { _net.Dispose(); throw; }
+        catch { Dispose(); throw; }
     }
 
     public void Process(ReadOnlySpan<float> input, Span<float> output)
@@ -182,5 +184,9 @@ internal sealed unsafe class VoxStream : IDisposable
 
     internal void Suspend() => _net.Suspend();
     internal void Resume() => _net.Resume();
-    public void Dispose() => _net.Dispose();
+    public void Dispose()
+    {
+        _net.Dispose();
+        _ownedEnrollment?.Dispose();
+    }
 }

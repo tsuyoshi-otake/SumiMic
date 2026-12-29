@@ -3,9 +3,9 @@ using SumiMic.Core;
 
 static class StreamChecks
 {
-    private sealed class HalfLevel(bool fail = false) : IFilter
+    private sealed class HalfLevel(bool fail = false, int block = 480) : IFilter
     {
-        public int BlockSamples => 480;
+        public int BlockSamples => block;
         public float CorrectionDb => 0;
         public int Calls;
         public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel = false)
@@ -138,6 +138,24 @@ static class StreamChecks
     public static void Run(float[] input)
     {
         Demand();
+        // Many small packets may arrive between two wakeups. Test the
+        // exact boundary and a single packet completing multiple blocks.
+        foreach (int block in new[] { 1920, 3840, 7680 })
+        {
+            using var filter = new HalfLevel(block: block);
+            using var pump = new AudioPump(filter, 1, 1);
+            var packets = new float[block * 3];
+            for (int offset = 0; offset < block - 480; offset += 480)
+                pump.Push(packets.AsSpan(offset, 480));
+            pump.Push(packets.AsSpan(block - 480, 479));
+            Require(filter.Calls == 0, "incomplete block");
+            pump.Push(packets.AsSpan(block - 1, 1));
+            Require(SpinWait.SpinUntil(() => pump.Status().queuedMs == block / 48, 2000), "final sample wake");
+            pump.Push(packets.AsSpan(block));
+            Require(SpinWait.SpinUntil(() => Volatile.Read(ref filter.Calls) == 3, 2000), "multi-block wake");
+            Require(pump.Status().error == null, "packetized input");
+        }
+        Console.WriteLine("Partial packets, final-sample wake and multi-block bursts OK");
         try
         {
             using var bad = AudioPump.Start(() => throw new InvalidDataException("missing model"),

@@ -39,6 +39,49 @@ static class LiveChecks
         Console.WriteLine("Unfiltered signal, trim, mute, stale audio flush and fail-closed switch OK");
     }
 
+    private static void Enrollment(Request multi)
+    {
+        using var enrollment = new VoiceEnrollment();
+        var standard = multi with { Separation = VoiceSeparation.Standard };
+        var replacement = standard with { Voice = multi.Voice!.Reverse().ToArray() };
+        var raw = standard with { Isolate = false, Voice = null };
+        string path = Path.Combine(AppContext.BaseDirectory, "models");
+        // Start each filter with fresh signal history. Only the enrollment
+        // tensors may survive changes to block size, DSP or noise filtering.
+        object? last = null;
+        void Check(Request request, bool reuse)
+        {
+            int n = request.BlockMs * 48;
+            var x = request.Voice!;
+            var a = new float[n * 3];
+            var b = new float[n * 3];
+            using (var current = WindowsAudio.Load(request, enrollment))
+                for (int i = 0; i < a.Length; i += n)
+                    current.Process(x.AsSpan(i, n), a.AsSpan(i, n), 1, 1, true);
+            if (enrollment.IsEmpty) throw new Exception("Missing enrollment");
+            string model = request.Separation == VoiceSeparation.MultiTalker ? "multi_enroll.onnx" : "enroll.onnx";
+            var key = enrollment.Get(Path.Combine(path, model), x, 1).Key;
+            if (ReferenceEquals(last, key) != reuse) throw new Exception("Enrollment ownership");
+            last = key;
+            using (var fresh = WindowsAudio.Load(request))
+                for (int i = 0; i < b.Length; i += n)
+                    fresh.Process(x.AsSpan(i, n), b.AsSpan(i, n), 1, 1, true);
+            if (!a.AsSpan().SequenceEqual(b)) throw new Exception("Stale enrollment or audio history");
+        }
+        Check(standard, false);
+        Check(standard with { BlockMs = 40, Separation = VoiceSeparation.Focus }, true);
+        Check(standard with { ReduceNoise = true }, true);
+        Check(replacement, false);
+        Check(replacement with { Separation = VoiceSeparation.MultiTalker }, false);
+        Check(replacement with { Separation = VoiceSeparation.MultiTalker, BlockMs = 160 }, true);
+        using (WindowsAudio.Load(raw, enrollment))
+            if (!enrollment.IsEmpty) throw new Exception("Enrollment retained in bypass");
+        Check(standard, false);
+        using (WindowsAudio.Load(raw with { ReduceNoise = true }, enrollment))
+            if (!enrollment.IsEmpty) throw new Exception("Enrollment retained with noise only");
+        Console.WriteLine("Live enrollment reuse, replacement, isolation and release OK");
+    }
+
     // Exercise the production filter loop with synthetic devices and real DSP
     // and model files. No microphone or driver is accessed by this test.
     internal static void Models()
@@ -49,6 +92,7 @@ static class LiveChecks
         var raw = new Request(Job.Stream, "mic", "vb", false, null, 80, 1, 1, true,
             () => (1, 1, true), Live: live);
         var multi = raw with { Isolate = true, Voice = voice, Separation = VoiceSeparation.MultiTalker };
+        Enrollment(multi);
         Request[] changes = [multi, raw, raw with { ReduceNoise = true }, multi with { BlockMs = 40, ReduceNoise = true },
             multi with { BlockMs = 160, Separation = VoiceSeparation.Focus }, raw with { Gain = 1 }];
         int started = 0, stage = 0;

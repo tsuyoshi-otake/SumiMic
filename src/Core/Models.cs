@@ -77,8 +77,6 @@ internal sealed class Network : IDisposable
 
     public OrtValue Zeros(params long[] dims)
     {
-        // In particular, release the ~10 MiB speaker tensors synchronously
-        // with the session, without waiting for a large object heap sweep.
         var tensor = OrtValue.CreateAllocatedTensorValue(OrtAllocator.DefaultInstance, TensorElementType.Float, dims);
         _memory.Add(tensor);
         tensor.GetTensorMutableDataAsSpan<float>().Clear();
@@ -139,7 +137,7 @@ internal sealed class Network : IDisposable
     }
 }
 
-public sealed class DpdfNet : IFilter, IStreamReset
+public sealed class DpdfNet : IFilter, IStreamReset, IIdleFilter
 {
     public int BlockSamples => 480;
     private readonly Network _net;
@@ -223,6 +221,8 @@ public sealed class DpdfNet : IFilter, IStreamReset
         if (_current != _firstBinding) (_current, _next) = (_next, _current);
         _level.Reset();
     }
+    void IIdleFilter.Suspend() => _net.Suspend();
+    void IIdleFilter.Resume() => _net.Resume();
     public void Dispose() => _net.Dispose();
 }
 

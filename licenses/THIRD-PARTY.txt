@@ -1,4 +1,4 @@
-SumiMic 0.7.11 third-party components
+SumiMic 0.7.12 third-party components
 
 DPDFNet2 48 kHz HR, Ceva-IP (Apache License 2.0)
 https://github.com/ceva-ip/DPDFNet
@@ -12,7 +12,7 @@ https://github.com/arbazsiddiqui/voxlock
 https://huggingface.co/arbazsiddiqui/voxlock/tree/2413b292bc2c337bfc19a9802aaf3e011e68e9c4/onnx/v2
 SumiMic converted enroll.onnx and chunk_int8.onnx to enroll.ort and chunk_int8.ort with ONNX Runtime 1.32.0 (extended graph optimization).
 SumiMic changed the intermediate layout of the six separator stages in the v2 chunk graph
-and retained the original trained weights.
+and expressed two mask projections as grouped 1x1 convolutions with the same trained weights.
 SumiMic adapts the streaming inference and synthesis procedure to C# and x86-64 assembly.
 See Apache-2.0.txt and VoxLock-NOTICE.txt for the original notice.
 No demo recordings, training data or web demo are included.
@@ -22,7 +22,8 @@ https://huggingface.co/cci497/voxlock-multitalker-bilingual-onnx/tree/7419f8123e
 Fine-tuned from VoxLock. SumiMic renamed and converted enroll.onnx and chunk_int8.onnx
 to multi_enroll.ort and multi_chunk_int8.ort with ONNX Runtime 1.32.0.
 SumiMic changed the intermediate tensor layout of the six separator stages
-in the multi-talker chunk graph. It retains the original trained weights.
+in the multi-talker chunk graph and expressed two mask projections as grouped 1x1
+convolutions with the same trained weights.
 See Apache-2.0.txt and VoxLock-NOTICE.txt. Both models have the same upstream notice.
 
 Microsoft.ML.OnnxRuntime 1.32.0 and managed bindings (MIT)

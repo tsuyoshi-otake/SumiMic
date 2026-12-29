@@ -7,7 +7,7 @@ static class MemoryChecks
 {
     public static void Run(string folder, string mode)
     {
-        int ms = mode switch { "noise" or "raw" => 10, "voice" or "multi" => 80, "eco" => 160, _ => throw new ArgumentException(mode) };
+        int ms = mode switch { "noise" or "raw" => 10, "voice" or "multi" or "both" => 80, "eco" => 160, _ => throw new ArgumentException(mode) };
         using var process = Process.GetCurrentProcess();
         void Report(string phase)
         {
@@ -23,8 +23,14 @@ static class MemoryChecks
         Report("idle");
         for (int round = 0; round < 3; ++round)
         {
-            using (IFilter filter = mode == "raw" ? new Passthrough() : ms == 10 ? new DpdfNet(folder) : new VoxLock(folder, voice, ms,
-                separation: mode == "multi" ? VoiceSeparation.MultiTalker : VoiceSeparation.Standard))
+            using (IFilter filter = mode switch
+            {
+                "raw" => new Passthrough(),
+                "noise" => new DpdfNet(folder),
+                "both" => new CombinedFilter(folder, voice, ms, DspMode.Auto),
+                "multi" => new VoxLock(folder, voice, ms, separation: VoiceSeparation.MultiTalker),
+                _ => new VoxLock(folder, voice, ms)
+            })
             {
                 Report("loaded");
                 long start = Stopwatch.GetTimestamp();
@@ -35,13 +41,13 @@ static class MemoryChecks
                 }
                 Console.WriteLine($"Pass {round+1}: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms per 960 ms of audio");
                 Report("active");
-                if (mode == "multi")
+                if (filter is IIdleFilter idle)
                 {
                     ((IStreamReset)filter).Reset();
-                    ((IIdleFilter)filter).Suspend();
+                    idle.Suspend();
                     Report("usb-standby");
                     long wake = Stopwatch.GetTimestamp();
-                    ((IIdleFilter)filter).Resume();
+                    idle.Resume();
                     Console.WriteLine($"Reload {Stopwatch.GetElapsedTime(wake).TotalMilliseconds:F1} ms");
                     filter.Process(x, y, 1, 1, true);
                     Report("resumed");

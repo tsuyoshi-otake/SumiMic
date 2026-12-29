@@ -156,6 +156,13 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
             net.Process(input.AsSpan(i,480), boosted.AsSpan(i,480), 1, 1.2f, true);
         Compare("DPDF with AGC", boosted);
         Require(boosted.Max(Math.Abs) <= .891251, "DPDF AGC peak");
+        ((IStreamReset)net).Reset();
+        ((IIdleFilter)net).Suspend();
+        ((IIdleFilter)net).Resume();
+        var resumed = new float[480 * 10];
+        for (int i = 0; i < resumed.Length; i += 480)
+            net.Process(input.AsSpan(i, 480), resumed.AsSpan(i, 480), 1, 1);
+        SimdChecks.Equal(y[..resumed.Length], resumed, "DPDF after USB standby");
     }
     float[] voice = data == null ? Noise(48000) : Read(Path.Combine(data,"voice.f32"));
     foreach (int block in new[] {640,1280,2560})

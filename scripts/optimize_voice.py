@@ -67,8 +67,11 @@ def time_major(source: Path, output: Path):
     result.append(transpose(nodes[last - 1], residual, [1, 2, 0]))
     result.append(nodes[last])
     result.extend(states)
+    mask = by_name["/MatMul_11"]
+    result.extend(nodes[last + 1:mask])
+    result.extend(mask_projections(graph, nodes[mask:mask + 6]))
     del graph.node[:]
-    graph.node.extend(nodes[:first] + result + nodes[last + 1:])
+    graph.node.extend(nodes[:first] + result + nodes[mask + 6:])
     # Old intermediate shape annotations no longer describe the same layout.
     del graph.value_info[:]
     used = {name for node in graph.node for name in node.input}
@@ -78,3 +81,36 @@ def time_major(source: Path, output: Path):
     onnx.checker.check_model(model)
     onnx.save(model, output)
     print(f"{source.name} layout verified: {len(nodes)} -> {len(graph.node)} operators")
+
+
+def mask_projections(graph, layers):
+    """Project all 32 bands with two grouped pointwise convolutions."""
+    from onnx import TensorProto, helper
+
+    if [node.op_type for node in layers] != ["MatMul", "Add", "Tanh"] * 2:
+        raise ValueError("Unexpected VoxLock mask projections")
+    weights = {w.name: w for w in graph.initializer}
+    for name, shape in (("mask_in_shape", [1, 32 * 128, 1, -1]), ("mask_out_shape", [32, 512, -1])):
+        graph.initializer.append(helper.make_tensor(name, TensorProto.INT64, [len(shape)], shape))
+
+    # Each band has its own weights. Grouping folds [band, channel] into
+    # channels and keeps time dynamic, including the shorter first block.
+    # The coefficients stay in their original order. ORT can apply bias
+    # and Tanh without writing two large intermediate tensors per layer.
+    x = "mask_in"
+    yield helper.make_node("Reshape", [layers[0].input[1], "mask_in_shape"], [x])
+    for start, width in ((0, 128), (3, 512)):
+        product, add, activation = layers[start:start + 3]
+        w, b = weights[product.input[0]], weights[add.input[1]]
+        if (list(w.dims) != [32, 512, width] or list(b.dims) != [32, 512, 1] or
+                product.output[0] != add.input[0] or add.output[0] != activation.input[0] or
+                (start and product.input[1] != layers[start - 1].output[0])):
+            raise ValueError("Unexpected VoxLock mask layout")
+        w.dims[:] = [32 * 512, width, 1, 1]
+        b.dims[:] = [32 * 512]
+        y = f"mask_linear_{start}"
+        yield helper.make_node("Conv", [x, w.name, b.name], [y], group=32, kernel_shape=[1, 1],
+                               name=f"mask_project_{start}")
+        x = f"mask_tanh_{start}"
+        yield helper.make_node("Tanh", [y], [x], name=activation.name)
+    yield helper.make_node("Reshape", [x, "mask_out_shape"], [layers[-1].output[0]])

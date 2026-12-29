@@ -107,15 +107,19 @@ internal sealed class WindowsAudio : IAudio, IDisposable
             d.Name.StartsWith("CABLE Input", StringComparison.OrdinalIgnoreCase))], preferred);
     }
 
-    internal static IFilter Load(Request request)
+    internal static IFilter Load(Request request) => Load(request, null);
+
+    internal static IFilter Load(Request request, VoiceEnrollment? enrollment)
     {
         string path = Path.Combine(AppContext.BaseDirectory, "models");
-        if (!request.Isolate && request.ReduceNoise) return new DpdfNet(path, request.Processing);
-        if (request.Unfiltered) return new Passthrough(request.Processing);
+        if (!request.Isolate)
+        {
+            enrollment?.Clear();
+            return request.ReduceNoise ? new DpdfNet(path, request.Processing) : new Passthrough(request.Processing);
+        }
         var voice = request.Voice ?? throw new InvalidOperationException("先に声を登録してください。");
-        return request.ReduceNoise
-            ? new CombinedFilter(path, voice, request.BlockMs, request.Processing, request.Separation)
-            : new VoxLock(path, voice, request.BlockMs, mode: request.Processing, separation: request.Separation);
+        var speaker = new VoxLock(path, voice, request.BlockMs, 1, request.Processing, request.Separation, enrollment);
+        return request.ReduceNoise ? new CombinedFilter(path, speaker, request.Processing) : speaker;
     }
 
     public float[]? Run(Request r, Action<Update> report, CancellationToken stop)
@@ -242,6 +246,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
     {
         WaitHandle[] signals = [stop.WaitHandle, live.Changed];
         bool started = false;
+        using var enrollment = new VoiceEnrollment();
         while (!stop.IsCancellationRequested)
         {
             Request r = live.Current;
@@ -249,7 +254,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
             // Only an explicit device change needs to reopen the route.
             if (devices.InputId != r.InputId || devices.OutputId != r.OutputId) return;
             if (ended.IsCompleted) throw ended.Result;
-            using var pump = AudioPump.Start(() => Load(r), f => WarmUp(f, r, stop),
+            using var pump = AudioPump.Start(() => Load(r, enrollment), f => WarmUp(f, r, stop),
                 r.Processing, onDemand: local != null);
             if (!ReferenceEquals(r, live.Current)) continue;
             (pump.Strength, pump.Gain, pump.AutoLevel) = r.Levels();

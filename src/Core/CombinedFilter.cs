@@ -4,15 +4,19 @@ namespace SumiMic.Core;
 // VoxLock block. Only the last stage adjusts the output volume.
 public sealed class CombinedFilter : IFilter, IStreamReset, IIdleFilter
 {
-    private readonly IFilter _noise, _voice;
+    private readonly DpdfNet _noise;
+    private readonly VoxLock _voice;
     private readonly float[] _stage;
     public int BlockSamples => _voice.BlockSamples;
     public float CorrectionDb => _noise.CorrectionDb;
 
     public CombinedFilter(string folder, float[] sample, int milliseconds, DspMode mode,
         VoiceSeparation separation = VoiceSeparation.Standard)
+        : this(folder, new VoxLock(folder, sample, milliseconds, mode: mode, separation: separation), mode) { }
+
+    internal CombinedFilter(string folder, VoxLock voice, DspMode mode)
     {
-        _voice = new VoxLock(folder, sample, milliseconds, mode: mode, separation: separation);
+        _voice = voice;
         try
         {
             _stage = new float[BlockSamples];
@@ -43,8 +47,17 @@ public sealed class CombinedFilter : IFilter, IStreamReset, IIdleFilter
         Array.Clear(_stage);
     }
 
-    void IIdleFilter.Suspend() => ((IIdleFilter)_voice).Suspend();
-    void IIdleFilter.Resume() => ((IIdleFilter)_voice).Resume();
+    void IIdleFilter.Suspend()
+    {
+        ((IIdleFilter)_voice).Suspend();
+        ((IIdleFilter)_noise).Suspend();
+    }
+
+    void IIdleFilter.Resume()
+    {
+        ((IIdleFilter)_voice).Resume();
+        ((IIdleFilter)_noise).Resume();
+    }
 
     public void Dispose()
     {
