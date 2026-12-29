@@ -8,12 +8,14 @@ import tempfile
 import shutil
 import urllib.request
 from zipfile import ZipFile, ZIP_DEFLATED
+from xml.etree import ElementTree
 from models import MODELS, ROOT, digest, prepare, verify
 
 os.chdir(ROOT)
 BUILD, DIST = ROOT / "build", ROOT / "dist"
 WINDOWS = ROOT / "src" / "Windows"
-OUTPUT = "SumiMic-0.4.0-Windows-x64.zip"
+VERSION = ElementTree.parse(WINDOWS / "SumiMic.csproj").findtext("PropertyGroup/Version")
+OUTPUT = f"SumiMic-{VERSION}-Windows-x64.zip"
 INSTALLER = "USBip-0.9.8.1-x64.exe"
 RELEASE = "https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/"
 INSTALLER_HASH = "38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a"
@@ -25,7 +27,7 @@ def run(*args):
 
 
 def driver_package():
-    # Bundle the interactive upstream setup unchanged. Never run it here.
+    # Bundle the upstream setup unchanged. Never run it here.
     folder = BUILD / "driver"
     folder.mkdir(exist_ok=True)
     installer = folder / INSTALLER

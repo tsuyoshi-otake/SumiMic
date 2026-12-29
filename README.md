@@ -1,4 +1,4 @@
-# SumiMic 0.4.0
+# SumiMic 0.5.0
 
 マイクの環境音や周囲の話し声を端末内で抑え、Microsoft Teams と Discord に渡す Windows x64 用の試作アプリです。NVIDIA 製 GPU や RTX Voice は不要です。
 
@@ -6,12 +6,24 @@
 
 ![模擬マイクと SumiMic 仮想マイクを選択した画面](docs/SumiMic.png)
 
+## 統合セットアップ
+
+[セットアップの選択画面](docs/SumiMic-setup.png)
+
+**SumiMic-0.5.0-Setup-x64.exe の1本で、本体と仮想マイクを導入できます。** .NET、音声処理ライブラリ、両モデル、USBip の公式インストーラーを同梱しています。SumiMic 本体と統合セットアップは未署名です。入手元と SHA-256 を確認してください。
+
+1. USBip の開発元は [復元ポイントの事前作成](https://github.com/vadimgrn/usbip-win2/blob/v.0.9.8.1/README.md#install-usbip) を推奨しています。**導入中は USB 3.0 ハブが再起動して接続機器が一時的に切れます。** ファイル転送、通話、録音を終了し、管理対象 PC では組織の許可を確認してください。
+2. EXE を実行し、「SumiMic と仮想マイクを追加する」を選んで「インストール」を押します。SumiMic は現在のユーザー用に `%LOCALAPPDATA%\Programs\SumiMic` に入ります。
+3. USBip が未導入の場合は、管理者承認の画面で発行元 Cloudyne Systems (Scheibling Consulting AB) を確認してください。公式の USBip クライアント、仮想 USB ドライバー、Visual C++ ランタイムを導入します。Windows は自動で再起動しません。再起動の案内が出た場合は作業を保存して再起動します。
+4. スタートメニューから SumiMic を開きます。物理マイクを選び、ヘッドホンで「4秒録音して試聴」を試してください。
+
+「SumiMic 本体のみ」なら管理者権限は不要です。後から「仮想マイクの準備」→「仮想マイクを追加する（USBip）」で追加できます。ポータブル ZIP 版でもこの方法が使えます。既存の USBip の置き換えは行いません。標準の場所 `C:\Program Files\USBip\usbip.exe` にあるクライアントを利用します。
+
+本体を削除するには Windows の「設定」→「アプリ」から SumiMic をアンインストールします。共用の USBip は残ります。他に使っていなければ同じ画面から USBip も削除できます。
+
 ## Teams と Discord で使う手順
 
-1. SumiMic-0.4.0-Windows-x64.zip をすべて展開し、SumiMic.exe を起動します。アプリは未署名です。入手元とハッシュを確認してください。
-2. 物理マイクを選び、Windows の既定の再生先をヘッドホンにします。「4秒録音して試聴」はドライバー導入前に使えます。
-3. 出力先を「SumiMic 仮想マイク」にして「仮想マイクの準備」→「USBip のセットアップを開く」を押します。Windows の復元ポイントを事前に作成し、管理対象 PC では組織の許可を確認してください。公式インストーラーでクライアントドライバーとコマンドラインツールを標準の場所に導入し、求められたら再起動します。
-4. SumiMic の「送信を開始」を押します。Windows の「設定」→「システム」→「サウンド」→「入力」に SumiMic が現れたら、通話アプリでも明示的に選択します。
+先に SumiMic の「送信を開始」を押します。Windows の「設定」→「システム」→「サウンド」→「入力」に SumiMic が現れたら、通話アプリでも明示的に選択します。
 
 | アプリ | 設定場所 | マイク |
 | --- | --- | --- |
@@ -25,6 +37,12 @@
 VB-CABLE を導入済みなら、USBip を導入せずに出力先を CABLE Input、通話アプリのマイクを CABLE Output にできます。トラブル時の手順と削除方法は [START.txt](START.txt) にあります。
 
 仮想 USB デバイスの VID/PID は [pid.codes の私的試験用 ID 1209:000F](https://pid.codes/1209/000F/) です。識別子の重複に注意し、この設定のまま配布や販売をしないでください。外部への提供には専用 ID の取得と置き換えが必要です。
+
+## 追加ドライバーを入れられない場合
+
+Windows で Teams と Discord の両方から選べる独立した録音デバイスを提供するため、現在の SumiMic は仮想マイクを選んだときに USBip を利用します。本体だけなら試聴ができ、既に VB-CABLE がある場合はそれを送信に使えます。仮想デバイスの追加が禁止されている PC では、Teams と Discord の内蔵ノイズ抑制も選択肢です。その場合は SumiMic のモデルを通りません。
+
+将来 SumiMic 専用の仮想オーディオドライバーに切り替える場合、Microsoft の [SysVAD サンプル](https://github.com/microsoft/Windows-driver-samples/tree/main/audio/sysvad) が出発点になります。専用ドライバーの実装、実機試験、[製品版のドライバー署名](https://learn.microsoft.com/windows-hardware/drivers/install/kernel-mode-code-signing-policy--windows-vista-and-later-) が必要です。
 
 ## どちらのモードを使うか
 
@@ -70,7 +88,7 @@ VoxLock の「処理単位」は、最初は「標準　80 ms」で試してく�
 - [LocalMic.cs](src/Core/LocalMic.cs) と [UsbMicrophone.cs](src/Core/UsbMicrophone.cs) は USB/IP と USB Audio Class 1.0 の録音専用デバイスを実装しています。USBip の接続は 127.0.0.1 上の一時ポート限定です。起動ごとのバス ID と単一接続を使用し、物理 USB 機器の転送や外部ネットワークへの公開はしません。USB には 48 kHz モノラル PCM16 を渡します。従来の VB-CABLE 出力では左右に同じ音を渡します。
 - メモリ節約のため、ビルド時に ONNX モデルを ORT 形式に変換し、実行時にマッピングします。DPDFNet2 では重みの追加コピーを抑えます。VoxLock は声の登録処理の終了後に通話用モデルを開きます。推論用の状態テンソルは停止時に明示的に解放します。
 - 推論は専用スレッドで走ります。[PlayoutBuffer.cs](src/Core/PlayoutBuffer.cs) が再生待ちの量を監視し、入出力のずれを補正します。音声の供給が途切れた部分は無音で埋めます。入力キューのあふれ、モデルの例外、デバイス切断などでは送信を停止します。話者抽出時に未処理のマイク音へ切り替える経路はありません。
-- 依存ライブラリとモデルの出典は [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) を参照してください。USBip は同梱のインストーラーで明示的に導入するまで実行されません。
+- 依存ライブラリとモデルの出典は [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) を参照してください。統合セットアップは [NSIS](installer/SumiMic.nsi) で作成します。[DriverSetup.cs](src/Windows/DriverSetup.cs) が既存の導入状況と同梱セットアップの SHA-256 を確認します。管理者承認を求めるのは公式 USBip の導入時だけです。
 
 ## ソースから Windows x64 版をビルドする
 
@@ -82,13 +100,22 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts\build.py
 ```
 
-ビルドスクリプトは Hugging Face の固定リビジョンから3ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した3モデルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.4.0-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
+ビルドスクリプトは Hugging Face の固定リビジョンから3ファイルを入手し、SHA-256 を確認します。既存モデルのハッシュが違う場合は上書きせずに停止します。GitHub の固定リリースから USBip セットアップを取得し、SHA-256 を確認します。LLVM でアセンブルして DLL をリンクし、OrtPack で変換した3モデルと自己完結型の Windows アプリ、インストーラーを dist/SumiMic-0.5.0-Windows-x64.zip にまとめます。ビルド工程はドライバーをインストールしません。配布版の利用には Python、Zig、.NET SDK は不要です。
+
+統合 EXE はポータブル版を作った後、amd64-unicode のスタブとプラグインを備えた NSIS 3.11 の makensis を PATH に追加して生成します。Debian 13 の nsis と nsis-common で確認しました。
+
+```powershell
+.\.venv\Scripts\python.exe scripts\setup.py
+```
+
+出力は dist/SumiMic-0.5.0-Setup-x64.exe です。ビルド時にポータブル版を一時展開し、同じファイル一覧からインストールと削除の対象を生成します。セットアップの /S はアプリのみをインストールします。ドライバーの追加には画面上の選択と管理者承認が必要です。
 
 ### テスト
 
 ビルド後に以下を実行します。既定のテストは合成信号と模擬デバイスを使用し、実際のマイクを開きません。
 
 ```powershell
+dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts= -- --check-setup build/driver/USBip-0.9.8.1-x64.exe
 dotnet run --project tests -c Release -- models --all
 dotnet run --project tests -c Release -- --bench models
 dotnet run --project tests -c Release -- --memory models voice

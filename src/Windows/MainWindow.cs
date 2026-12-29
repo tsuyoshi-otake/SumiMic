@@ -131,7 +131,7 @@ public sealed partial class MainWindow : Window
         string dest = route?.Id == UsbAudio.Id ? "SumiMic" : (route?.Name.Split('(')[0].Trim() ?? "")
             .Replace(" Input", " Output", StringComparison.OrdinalIgnoreCase);
         if (route?.Id != UsbAudio.Id && !dest.Contains("Output", StringComparison.OrdinalIgnoreCase)) dest = "CABLE Output";
-        DiscordHint.Text = setup ? "初回のみ USBip ドライバーが必要です。"
+        DiscordHint.Text = setup ? "仮想マイクの準備から USBip を追加できます。"
             : $"Discord / Teams のマイク　→　{dest}";
     }
 
@@ -298,31 +298,25 @@ public sealed partial class MainWindow : Window
             stack.Children.Add(button);
         }
         Line("SumiMic 仮想マイク（試験版）", true);
-        Line("Windows 10（1903 以降）と 11 の x64 用です。VB-CABLE は不要です。初回のみ、付属の USBip 仮想 USB ドライバーを標準の場所にインストールしてください。");
+        Line("Windows 10（1903 以降）と 11 の x64 用です。VB-CABLE は不要です。セットアップで仮想マイクも選んだ場合は、再起動の案内を確認してください。");
         if (!UsbAudio.Installed)
         {
-            Line("管理者の承認が必要です。事前に Windows の復元ポイントを作成し、会社の PC では管理者の許可を確認してください。");
-            var install = new Button { Content = "USBip のセットアップを開く", Padding = new Thickness(16, 9) };
+            Line("付属の USBip 0.9.8.1 の仮想 USB ドライバー、接続ツールと Visual C++ ランタイムを追加します。管理者の承認が必要です。先に復元ポイントを作成し、会社の PC では管理者の許可を確認してください。");
+            Line("導入中は USB 3.0 ハブが再起動し、接続機器が一時的に切れます。ファイル転送・通話・録音を終えてから開始してください。");
+            var install = new Button { Content = "仮想マイクを追加する（USBip）", Padding = new Thickness(16, 9) };
             var result = new TextBlock { TextWrapping = TextWrapping.Wrap };
             install.Click += async (_, _) =>
             {
                 install.IsEnabled = false;
-                try
-                {
-                    await UsbAudio.LaunchInstaller();
-                    result.Text = "完了後、この画面を閉じてください。必要なら PC を再起動します。";
-                }
-                catch (Exception ex)
-                {
-                    result.Text = ex is System.ComponentModel.Win32Exception { NativeErrorCode: 1223 }
-                        ? "セットアップをキャンセルしました。" : Explain(ex);
-                    install.IsEnabled = true;
-                }
+                result.Text = "USBip を確認しています。発行元を確認して管理者の承認を行ってください。";
+                var status = await DriverSetup.Install();
+                result.Text = DriverSetup.Message(status);
+                install.IsEnabled = status is DriverSetup.Result.Cancelled or DriverSetup.Result.Failed;
             };
             stack.Children.Add(install);
             stack.Children.Add(result);
-            Link("USBip 公式リリースと注意事項 ↗", UsbAudio.Release);
         }
+        Link("USBip 公式リリースと注意事項 ↗", DriverSetup.Release);
         Line("出力先で SumiMic を選び、先に「送信を開始」を押します。Windows にマイクが現れたら、下の設定で SumiMic を選びます。スピーカーはヘッドホンのままにします。");
         Line("Discord と Teams の設定", true);
         Line("Discord　ユーザー設定 → 音声・ビデオ → 入力デバイス");

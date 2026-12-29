@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using SumiMic.Core;
@@ -9,28 +8,10 @@ namespace SumiMic;
 internal static partial class UsbAudio
 {
     internal const string Id = "sumimic:local";
-    internal const string Installer = "USBip-0.9.8.1-x64.exe";
-    internal const string Release = "https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1";
-    private const string InstallerHash = "38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a";
     private static readonly string Client = Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.ProgramFiles), "USBip", "usbip.exe");
 
     internal static bool Installed => OperatingSystem.IsWindows() && File.Exists(Client);
-
-    // Only an explicit click in the setup dialog can launch the upstream
-    // interactive installer. The normal application never requests elevation.
-    internal static async Task LaunchInstaller()
-    {
-        string file = Path.Combine(AppContext.BaseDirectory, "driver", Installer);
-        using var stream = File.OpenRead(file);
-        byte[] hash = await SHA256.HashDataAsync(stream);
-        if (!Convert.ToHexString(hash).Equals(InstallerHash, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("セットアップの内容が公式版と一致しません。配布元を確認してください。");
-        using var p = Process.Start(new ProcessStartInfo(file) { UseShellExecute = true, Verb = "runas" })
-            ?? throw new IOException("セットアップを開けませんでした。");
-        await p.WaitForExitAsync();
-        if (p.ExitCode != 0) throw new IOException("セットアップが完了しませんでした。");
-    }
 
     internal static bool IsMic(string? name) => name?.Contains("SumiMic", StringComparison.OrdinalIgnoreCase) == true;
     // The Windows USB audio driver can supply a generic localized friendly

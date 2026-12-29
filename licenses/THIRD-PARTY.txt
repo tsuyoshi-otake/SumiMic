@@ -1,4 +1,4 @@
-SumiMic 0.4.0 third-party components
+SumiMic 0.5.0 third-party components
 
 DPDFNet2 48 kHz HR, Ceva-IP (Apache License 2.0)
 https://github.com/ceva-ip/DPDFNet
@@ -31,6 +31,10 @@ SkiaSharp 2.88.9 and HarfBuzzSharp 8.3.1.1 (MIT and bundled third-party notices)
 https://github.com/mono/SkiaSharp
 NAudio.Core and NAudio.Wasapi 2.2.1 (MIT, Copyright 2023 Mark Heath)
 https://github.com/naudio/NAudio
+
+The unified installer uses NSIS 3.11 (zlib-based installer).
+https://nsis.sourceforge.io/License
+Copyright 1999-2025 Nullsoft and Contributors.
 
 USBip-win2 0.9.8.1, Copyright 2021-2026 Vadym Hrynchyshyn (BSD 2-Clause)
 https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1

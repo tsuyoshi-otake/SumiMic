@@ -10,9 +10,12 @@ namespace SumiMic;
 public sealed class App : Application
 {
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
-        AppBuilder.Configure<App>().UseWin32().UseSkia().StartWithClassicDesktopLifetime(args);
+        // Called only for the microphone option on the interactive setup page.
+        if (args is [DriverSetup.Argument])
+            return (int)DriverSetup.Install().GetAwaiter().GetResult();
+        return AppBuilder.Configure<App>().UseWin32().UseSkia().StartWithClassicDesktopLifetime(args);
     }
     public override void Initialize()
     {

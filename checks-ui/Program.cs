@@ -7,6 +7,12 @@ using SumiMic;
 using SumiMic.Core;
 using System.Runtime.InteropServices;
 
+if (args is ["--check-setup", var file])
+{
+    DriverSetupChecks.Run(Path.GetFullPath(file));
+    return;
+}
+
 AppBuilder.Configure<App>().UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
     .SetupWithoutStarting();
