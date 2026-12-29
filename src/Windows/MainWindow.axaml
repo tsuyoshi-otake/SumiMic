@@ -137,9 +137,9 @@
                   <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" FontWeight="Normal" Text="DPDFNet2   ·   打鍵音や空調"/>
                 </Grid>
               </Button>
-              <Button Grid.Column="1" x:Name="VoiceMode" Classes="mode" AutomationProperties.Name="自分の声を残す VoxLock">
+              <Button Grid.Column="1" x:Name="VoiceMode" Classes="mode" AutomationProperties.Name="自分の声だけを残す VoxLock">
                 <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="5">
-                  <TextBlock Text="自分の声を残す" FontWeight="SemiBold" FontSize="15"/>
+                  <TextBlock Text="自分の声だけを残す" FontWeight="SemiBold" FontSize="15"/>
                   <PathIcon Grid.Column="1" x:Name="VoiceTick" IsVisible="False" Foreground="#3057C8" Data="M2 11 L5 8 L10 13 L20 3 L23 6 L10 19 Z" Width="15" Height="13"/>
                   <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" FontWeight="Normal" Text="VoxLock   ·   周囲の話し声"/>
                 </Grid>
