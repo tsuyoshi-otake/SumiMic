@@ -208,9 +208,9 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
     {
         var original = voice.ToArray();
         var x = data == null ? Noise(3840 * 3) : Read(Path.Combine(data, "talk48.f32"))[..(3840 * 3)];
-        float[] Render(bool focus)
+        float[] Render(VoiceSeparation separation)
         {
-            using var filter = new VoxLock(folder, voice, mode: mode, overlapFocus: focus);
+            using var filter = new VoxLock(folder, voice, mode: mode, separation: separation);
             var y = x.ToArray();
             for (int i = 0; i < y.Length; i += filter.BlockSamples)
             {
@@ -219,8 +219,12 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
             }
             return y;
         }
-        var baseline = Render(false);
-        var focused = Render(true);
+        var baseline = Render(VoiceSeparation.Standard);
+        var focused = Render(VoiceSeparation.Focus);
+        var multi = Render(VoiceSeparation.MultiTalker);
+        Require(multi.All(float.IsFinite) && multi.Take(1152).All(v => v == 0), "multi-talker routing");
+        Require(!multi.SequenceEqual(baseline), "multi-talker model was not selected");
+        Compare("VoxLock multi-talker", multi);
         Require(voice.SequenceEqual(original), "overlap focus enrollment");
         for (int i = 0; i < focused.Length; i++)
             Require(Math.Abs(focused[i]) <= Math.Abs(baseline[i]) && focused[i] * baseline[i] >= 0,
@@ -232,13 +236,15 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
     // Compare each combined mode to the explicit chain. This also checks
     // in-place preview, all hop boundaries and applying gain only once.
     foreach (int ms in new[] { 40, 80, 160 })
+    foreach (var separation in new[] { ms == 80 ? VoiceSeparation.Standard : VoiceSeparation.Focus, VoiceSeparation.MultiTalker })
     {
-        bool focus = ms != 80;
-        using var combined = new CombinedFilter(folder, voice, ms, mode, focus);
+        using var combined = new CombinedFilter(folder, voice, ms, mode, separation);
         using var noise = new DpdfNet(folder, mode);
-        using var speaker = new VoxLock(folder, voice, ms, mode: mode, overlapFocus: focus);
+        using var speaker = new VoxLock(folder, voice, ms, mode: mode, separation: separation);
         int n = combined.BlockSamples;
         var input = data == null ? Noise(n * 5) : Read(Path.Combine(data, "talk48.f32"))[..(n * 5)];
+        var originalInput = mode == selected.Mode && (ms, separation) is (80, VoiceSeparation.MultiTalker)
+            or (40, VoiceSeparation.Focus) ? input.ToArray() : null;
         var expected = new float[n];
         var stage = new float[n];
         for (int i = 0; i < input.Length; i += n)
@@ -254,7 +260,22 @@ foreach (var mode in all ? SimdChecks.Modes : [selected.Mode])
             Require(frame.SequenceEqual(expected) && combined.CorrectionDb == noise.CorrectionDb &&
                 combinedPeak == expectedPeak, "combined stages");
         }
-        Compare($"Combined {ms}", input);
+        Compare($"Combined {ms} {separation}", input);
+        if (originalInput != null)
+        {
+            // Test both recurrent buffer directions against the fresh pass.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                ((IStreamReset)combined).Reset();
+                for (int j = 0; j < input.Length; j += n)
+                {
+                    combined.Process(originalInput.AsSpan(j, n), stage, j < 3*n ? .8f : 0f, 1.15f, true);
+                    Require(input.AsSpan(j, n).SequenceEqual(stage), "stale model history after USB reset");
+                }
+                combined.Process(originalInput.AsSpan(0, n), stage, .8f, 1.15f, true);
+            }
+            Console.WriteLine($"Reused {separation} + DPDFNet2 after reset matches fresh inference");
+        }
     }
     Console.WriteLine("Combined VoxLock + DPDFNet2 at 40, 80 and 160 ms with one final AGC OK");
 }

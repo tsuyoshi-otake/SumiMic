@@ -8,20 +8,20 @@ static class OverlapChecks
     {
         var inputs = Directory.GetFiles(Path.Combine(folder, "set"), "*.mix");
         if (inputs.Length == 0) throw new InvalidDataException("No mixtures to evaluate");
-        foreach (bool focus in new[] { false, true })
+        foreach (var separation in Enum.GetValues<VoiceSeparation>())
         {
-            string destination = Path.Combine(folder, focus ? "focus" : "standard");
+            string destination = Path.Combine(folder, separation.ToString().ToLowerInvariant());
             Directory.CreateDirectory(destination);
             foreach (string path in inputs.Order())
             {
                 string name = Path.GetFileNameWithoutExtension(path);
                 float[] voice = Read(Path.ChangeExtension(path, ".voice"));
                 float[] x = Read(path);
-                using var filter = new VoxLock(models, voice, overlapFocus: focus);
+                using var filter = new VoxLock(models, voice, separation: separation);
                 int n = filter.BlockSamples;
                 // Warm both paths with silence, as in WindowsAudio.
                 var silent = new float[n];
-                var y = new float[(x.Length / n + 2) * n];
+                var y = new float[((x.Length + n - 1) / n + 2) * n];
                 for (int i = 0; i < 2; i++) filter.Process(silent, y.AsSpan(0, n), 1, 1, true);
                 Array.Resize(ref x, y.Length);
                 for (int i = 0; i < y.Length; i += n)

@@ -266,6 +266,19 @@ Section "SumiMic"
   SetOverwrite on
   !insertmacro InstallPayload
   SetOutPath "$INSTDIR"
+  ; Retire only the two files shipped by the v0.7.6 installer.
+  ReadRegStr $0 HKCU "${ARP}" "DisplayVersion"
+  ${If} $0 == "0.7.6"
+    Delete "$INSTDIR\models\sepformer_int8.ort"
+    Delete "$INSTDIR\models\camplus.ort"
+  ${EndIf}
+  ClearErrors
+  ReadRegDWORD $0 HKCU "${SETTINGS}" "VoiceSeparation"
+  ${IfNot} ${Errors}
+  ${AndIf} $0 == 3
+    WriteRegDWORD HKCU "${SETTINGS}" "VoiceSeparation" 2
+  ${EndIf}
+  ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\SumiMic.lnk" "$INSTDIR\SumiMic.exe"
   ${If} $Upgrade != 1
@@ -294,7 +307,7 @@ Section "SumiMic"
   ${EndIf}
   StrCpy $StatusCode 0
   ${If} $Mode == "app"
-    StrCpy $Summary "本体のみを導入しました。スタートメニューから SumiMic を開き、「4秒録音して試聴」で音声を確認できます。仮想マイクは後から追加できます。"
+    StrCpy $Summary "本体のみを導入しました。スタートメニューから SumiMic を開き、ヘッドホンで処理後の声を確認できます。仮想マイクは後から追加できます。"
   ${Else}
     ${If} $Mode == "mic"
       DetailPrint "USBip の署名元は Cloudyne Systems (Scheibling Consulting AB) です。"
@@ -396,6 +409,7 @@ Section "Uninstall"
   DeleteRegValue HKCU "${SETTINGS}" "AutoInstall"
   DeleteRegValue HKCU "${SETTINGS}" "ResumeSending"
   DeleteRegValue HKCU "${SETTINGS}" "OverlapFocus"
+  DeleteRegValue HKCU "${SETTINGS}" "VoiceSeparation"
   DeleteRegValue HKCU "${SETTINGS}" "ActiveStreamV1"
   DeleteRegKey /ifempty HKCU "${SETTINGS}"
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SumiMic"

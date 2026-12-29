@@ -12,6 +12,13 @@ public interface IFilter : IDisposable
     float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel = false);
 }
 
+// Called only by the inference worker, between USB capture sessions.
+// Retain the weights and enrollment, never the previous call's signal.
+internal interface IStreamReset
+{
+    void Reset();
+}
+
 internal sealed class Network : IDisposable
 {
     // Delay construction until Metadata or Prepare. VoxLock's one-shot
@@ -21,18 +28,21 @@ internal sealed class Network : IDisposable
     private readonly List<OrtValue> _memory = [];
     private readonly List<OrtIoBinding> _bindings = [];
     public IReadOnlyDictionary<string, string> Metadata => _session.Value.ModelMetadata.CustomMetadataMap;
-    public Network(string path, int threads, bool prepack = true)
+    public Network(string path, int threads, bool prepack = true, bool oneShot = false)
     {
-        _session = new(() => Load(path, threads, prepack));
+        _session = new(() => Load(path, threads, prepack, oneShot));
         _run = new RunOptions();
     }
 
-    private static InferenceSession Load(string path, int threads, bool prepack)
+    private static InferenceSession Load(string path, int threads, bool prepack, bool oneShot)
     {
         using var opt = new SessionOptions
         {
             InterOpNumThreads = 1, IntraOpNumThreads = threads,
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
+            // Enrollment runs once. Keeping its intermediate allocations in
+            // an arena until disposal only raises the startup high-water mark.
+            EnableCpuMemArena = !oneShot,
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
         };
         opt.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
@@ -89,7 +99,7 @@ internal sealed class Network : IDisposable
     }
 }
 
-public sealed class DpdfNet : IFilter
+public sealed class DpdfNet : IFilter, IStreamReset
 {
     public int BlockSamples => 480;
     private readonly Network _net;
@@ -100,6 +110,9 @@ public sealed class DpdfNet : IFilter
     private readonly float[] _spec = new float[962], _enhanced = new float[962];
     private OrtIoBinding _current, _next;
     private static readonly string[] Inputs = ["spec", "state_in"], Outputs = ["spec_e", "state_out"];
+    private readonly OrtValue _stateA, _stateB;
+    private readonly float[] _initialNorm;
+    private readonly OrtIoBinding _firstBinding;
     private int _offset;
     private bool _first = true;
 
@@ -114,16 +127,17 @@ public sealed class DpdfNet : IFilter
         try
         {
             var meta = _net.Metadata;
-            var a = _net.Zeros(int.Parse(meta["state_size"], CultureInfo.InvariantCulture));
+            var a = _stateA = _net.Zeros(int.Parse(meta["state_size"], CultureInfo.InvariantCulture));
             var state = a.GetTensorMutableDataAsSpan<float>();
             int i = 0;
             foreach (string key in new[] { "erb_norm_init", "spec_norm_init" })
                 foreach (string text in meta[key].Split(','))
                     state[i++] = float.Parse(text, CultureInfo.InvariantCulture);
+            _initialNorm = state[..i].ToArray();
             var spec = _net.Bind(_spec, 1, 1, 481, 2);
             var enhanced = _net.Bind(_enhanced, 1, 1, 481, 2);
-            var b = _net.Zeros(state.Length);
-            _current = _net.Prepare(Inputs, [spec, a], Outputs, [enhanced, b]);
+            var b = _stateB = _net.Zeros(state.Length);
+            _current = _firstBinding = _net.Prepare(Inputs, [spec, a], Outputs, [enhanced, b]);
             _next = _net.Prepare(Inputs, [spec, b], Outputs, [enhanced, a]);
         }
         catch { _net.Dispose(); throw; }
@@ -154,6 +168,20 @@ public sealed class DpdfNet : IFilter
         _frame.AsSpan(480).CopyTo(dry);
         _offset = (_offset + 480) % _dry.Length;
         return peak;
+    }
+    void IStreamReset.Reset()
+    {
+        _offset = 0;
+        _first = true;
+        Array.Clear(_frame);
+        Array.Clear(_dry);
+        _stft.Reset();
+        var state = _stateA.GetTensorMutableDataAsSpan<float>();
+        state.Clear();
+        _initialNorm.CopyTo(state);
+        _stateB.GetTensorMutableDataAsSpan<float>().Clear();
+        if (_current != _firstBinding) (_current, _next) = (_next, _current);
+        _level.Reset();
     }
     public void Dispose() => _net.Dispose();
 }

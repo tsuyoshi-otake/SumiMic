@@ -2,7 +2,10 @@ using Microsoft.ML.OnnxRuntime;
 
 namespace SumiMic.Core;
 
-public sealed class VoxLock : IFilter
+// These numbers are persisted. Value 3 was retired after v0.7.6.
+public enum VoiceSeparation { Standard = 0, Focus = 1, MultiTalker = 2 }
+
+public sealed class VoxLock : IFilter, IStreamReset
 {
     private readonly VoxStream _model;
     private readonly VoiceResidual _residual = new();
@@ -14,7 +17,7 @@ public sealed class VoxLock : IFilter
     public int BlockSamples => _silence.Length;
 
     public VoxLock(string folder, float[] sample, int milliseconds = 80, int threads = 1,
-        DspMode mode = DspMode.Auto, bool overlapFocus = false)
+        DspMode mode = DspMode.Auto, VoiceSeparation separation = VoiceSeparation.Standard)
     {
         if (milliseconds is not (40 or 80 or 160)) throw new ArgumentOutOfRangeException(nameof(milliseconds));
         var dsp = Dsp.Get(mode);
@@ -24,8 +27,9 @@ public sealed class VoxLock : IFilter
         _silence = new float[milliseconds * 48];
         _decimator = new Converter3(BlockSamples, dsp);
         _interpolator = new Converter3(BlockSamples, dsp);
-        if (overlapFocus) _overlap = new VoiceOverlap(sample, BlockSamples);
-        _model = new VoxStream(folder, sample, _low.Length, threads, dsp);
+        if (!Enum.IsDefined(separation)) throw new ArgumentOutOfRangeException(nameof(separation));
+        if (separation == VoiceSeparation.Focus) _overlap = new VoiceOverlap(sample, BlockSamples);
+        _model = new VoxStream(folder, sample, _low.Length, threads, dsp, separation == VoiceSeparation.MultiTalker);
     }
 
     public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel = false)
@@ -39,6 +43,16 @@ public sealed class VoxLock : IFilter
         _overlap?.Apply(output);
         // No dry path in speaker mode, even at minimum strength or during stalls.
         return _level.Apply(output, _silence, 1, gain, autoLevel);
+    }
+
+    void IStreamReset.Reset()
+    {
+        _model.Reset();
+        _decimator.Reset();
+        _interpolator.Reset();
+        _residual.Reset();
+        _overlap?.Clear();
+        _level.Reset();
     }
 
     public void Dispose()
@@ -56,7 +70,8 @@ internal sealed unsafe class VoxStream : IDisposable
     private readonly int _length;
     private readonly Dsp _dsp;
     private readonly Network _net;
-    private readonly OrtIoBinding _initial;
+    private readonly OrtIoBinding _initial, _afterFirst;
+    private readonly OrtValue _h0, _c0, _h1, _c1;
     private OrtIoBinding _current, _next;
     private readonly float[] _wav, _head, _frames, _firstFrames, _overlap = new float[Tail];
     private static readonly string[] Names = ["wav", "enroll_n", "k", "v", "h", "c"];
@@ -80,7 +95,7 @@ internal sealed unsafe class VoxStream : IDisposable
         return g;
     }
 
-    internal VoxStream(string folder, float[] voice, int length, int threads, Dsp dsp)
+    internal VoxStream(string folder, float[] voice, int length, int threads, Dsp dsp, bool multiTalker = false)
     {
         if (voice.Length != 48000 || length is not (640 or 1280 or 2560) || threads is < 1 or > 4)
             throw new ArgumentException("VoxLock の声の見本またはブロック長が不正です。");
@@ -91,26 +106,28 @@ internal sealed unsafe class VoxStream : IDisposable
         int k = length / Hop;
         _frames = new float[k * 512];
         _firstFrames = new float[(k - 1) * 512];
-        _net = new Network(Path.Combine(folder, "chunk_int8.onnx"), threads);
+        // The encoders share tensor shapes but their keys and values are specific to the separator.
+        string prefix = multiTalker ? "multi_" : "";
+        _net = new Network(Path.Combine(folder, prefix + "chunk_int8.onnx"), threads);
         try
         {
             var profile = _net.Zeros(257, 376);
             var key = _net.Zeros(32, 2, 64, 298);
             var value = _net.Zeros(32, 2, 298, 64);
-            using (var enroll = new Network(Path.Combine(folder, "enroll.onnx"), threads))
+            using (var enroll = new Network(Path.Combine(folder, prefix + "enroll.onnx"), threads, oneShot: true))
                 enroll.Run(enroll.Prepare(["enroll"], [enroll.Bind(voice, 1, voice.Length)],
                     ["enroll_n", "k", "v"], [profile, key, value]));
 
-            var h0 = _net.Zeros(6, 32, 256);
-            var c0 = _net.Zeros(6, 32, 256);
-            var h1 = _net.Zeros(6, 32, 256);
-            var c1 = _net.Zeros(6, 32, 256);
+            var h0 = _h0 = _net.Zeros(6, 32, 256);
+            var c0 = _c0 = _net.Zeros(6, 32, 256);
+            var h1 = _h1 = _net.Zeros(6, 32, 256);
+            var c1 = _c1 = _net.Zeros(6, 32, 256);
             var wav = _net.Bind(_wav, 1, _wav.Length);
             var frames = _net.Bind(_frames, 1, k, 512);
             // The shorter first input advances the state from 0 to 1.
             _initial = _net.Prepare(Names, [_net.Bind(_head, 1, _head.Length), profile, key, value, h0, c0],
                 Results, [_net.Bind(_firstFrames, 1, k - 1, 512), h1, c1]);
-            _current = _net.Prepare(Names, [wav, profile, key, value, h1, c1], Results, [frames, h0, c0]);
+            _current = _afterFirst = _net.Prepare(Names, [wav, profile, key, value, h1, c1], Results, [frames, h0, c0]);
             _next = _net.Prepare(Names, [wav, profile, key, value, h0, c0], Results, [frames, h1, c1]);
         }
         catch { _net.Dispose(); throw; }
@@ -143,6 +160,19 @@ internal sealed unsafe class VoxStream : IDisposable
         }
         if (_first) output[..Tail].Clear();
         _first = false;
+    }
+
+    internal void Reset()
+    {
+        _first = true;
+        _h0.GetTensorMutableDataAsSpan<float>().Clear();
+        _c0.GetTensorMutableDataAsSpan<float>().Clear();
+        _h1.GetTensorMutableDataAsSpan<float>().Clear();
+        _c1.GetTensorMutableDataAsSpan<float>().Clear();
+        if (_current != _afterFirst) (_current, _next) = (_next, _current);
+        Array.Clear(_overlap);
+        Array.Clear(_wav);
+        Array.Clear(_head);
     }
 
     public void Dispose() => _net.Dispose();

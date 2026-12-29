@@ -40,6 +40,7 @@ static class InferenceBench
         [
             ("noise", () => new DpdfNet(folder)),
             ("voice", () => new VoxLock(folder, voice, 80)),
+            ("multi", () => new VoxLock(folder, voice, 80, separation: VoiceSeparation.MultiTalker)),
             ("both", () => new CombinedFilter(folder, voice, 80, DspMode.Auto)),
             ("voice", () => new VoxLock(folder, voice, 160)),
             ("both", () => new CombinedFilter(folder, voice, 160, DspMode.Auto)),

@@ -100,7 +100,8 @@ public sealed partial class VoiceSetup : Window
         Ready();
         Hint.Text = "準備中です。";
         var request = new Request(job, mic.Id, null, true, job == Job.Test ? _profile?.Sample : null,
-            80, 1, 1, true, () => (1, 1, true));
+            80, 1, 1, true, () => (1, 1, true),
+            Separation: DesktopSettings.ReadSeparation(), Compare: false);
         void Show(Update info) => Dispatcher.UIThread.Post(() =>
         {
             if (_running != cts || cts.IsCancellationRequested) return;

@@ -12,13 +12,18 @@ internal sealed class OutputLevel(Dsp dsp)
 
     internal float CorrectionDb { get; private set; }
 
+    internal void Reset()
+    {
+        _active = _quiet = 0;
+        CorrectionDb = _power = _gainDb = 0;
+        _applied = 1;
+    }
+
     public float Apply(Span<float> wet, ReadOnlySpan<float> dry, float blend, float trim, bool automatic)
     {
         if (!automatic)
         {
-            _active = _quiet = 0;
-            CorrectionDb = _power = _gainDb = 0;
-            _applied = 1;
+            Reset();
             return dsp.Mix(wet, dry, blend * trim, (1 - blend) * trim);
         }
 

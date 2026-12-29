@@ -138,5 +138,6 @@ internal sealed class VoiceOverlap
     {
         Array.Clear(_history);
         Array.Clear(_periods);
+        _inputPower = _rejectedPower = _voiced = _outside = _reduction = 0;
     }
 }

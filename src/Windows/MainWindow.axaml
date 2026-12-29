@@ -99,10 +99,15 @@
                 <ComboBox x:Name="Block" Grid.Column="1" SelectedIndex="0" AutomationProperties.Name="VoxLock 処理単位">
                   <ComboBoxItem Content="標準　80 ms"/>
                   <ComboBoxItem Content="低遅延　40 ms"/>
-                  <ComboBoxItem Content="省CPU　160 ms（遅延が増えます）"/>
+                  <ComboBoxItem Content="省CPU　160 ms" ToolTip.Tip="遅延が増えます。"/>
                 </ComboBox>
-                <CheckBox x:Name="OverlapFocus" Grid.Column="2" Margin="14,0,0,0" FontSize="14"
-                          Content="声の重なり対策" ToolTip.Tip="同時に話すとき、登録した声の特徴を強く参照します。自分の声が途切れるときはオフにしてください。"/>
+                <ComboBox x:Name="Separation" Grid.Column="2" Margin="10,0,0,0" Width="190"
+                          AutomationProperties.Name="声の重なり対策"
+                          ToolTip.Tip="多人数AIは同時に話す声の分離を優先します。似た声を取り違えたり、本人が黙ると相手の声が残ったりすることがあります。">
+                  <ComboBoxItem Content="重なり対策なし"/>
+                  <ComboBoxItem Content="重なり対策　従来"/>
+                  <ComboBoxItem Content="重なり対策　多人数AI"/>
+                </ComboBox>
               </Grid>
             </StackPanel>
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">

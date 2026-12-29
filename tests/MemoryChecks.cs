@@ -7,7 +7,7 @@ static class MemoryChecks
 {
     public static void Run(string folder, string mode)
     {
-        int ms = mode switch { "noise" => 10, "voice" => 80, "eco" => 160, _ => throw new ArgumentException(mode) };
+        int ms = mode switch { "noise" => 10, "voice" or "multi" => 80, "eco" => 160, _ => throw new ArgumentException(mode) };
         using var process = Process.GetCurrentProcess();
         void Report(string phase)
         {
@@ -23,7 +23,8 @@ static class MemoryChecks
         Report("idle");
         for (int round = 0; round < 3; ++round)
         {
-            using (IFilter filter = ms == 10 ? new DpdfNet(folder) : new VoxLock(folder, voice, ms))
+            using (IFilter filter = ms == 10 ? new DpdfNet(folder) : new VoxLock(folder, voice, ms,
+                separation: mode == "multi" ? VoiceSeparation.MultiTalker : VoiceSeparation.Standard))
             {
                 Report("loaded");
                 long start = Stopwatch.GetTimestamp();

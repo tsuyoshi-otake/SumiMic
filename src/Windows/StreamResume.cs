@@ -8,7 +8,8 @@ namespace SumiMic;
 
 // Only a confirmed, still-active stream has a record. Never store audio here.
 internal sealed record StreamResume(string InputId, string OutputId, string? UsbId, bool Voice, bool Noise,
-    string? ProfileId, int BlockMs, int Strength, int Gain, bool AutoLevel, bool OverlapFocus = false)
+    string? ProfileId, int BlockMs, int Strength, int Gain, bool AutoLevel, bool OverlapFocus = false,
+    bool MultiTalker = false)
 {
     internal static string Profile(float[] sample) =>
         Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(sample.AsSpan())));
@@ -17,6 +18,7 @@ internal sealed record StreamResume(string InputId, string OutputId, string? Usb
         !string.IsNullOrEmpty(InputId) && input?.Id == InputId &&
         !string.IsNullOrEmpty(OutputId) && output is { NeedsSetup: false } && output.Id == OutputId &&
         (OutputId != UsbAudio.Id || (identity != null && identity.ToString() == UsbId)) &&
+        (!MultiTalker || (Voice && !OverlapFocus)) &&
         (Noise || Voice) && (!Voice || (savedVoice != null && Profile(savedVoice) == ProfileId)) &&
         BlockMs is 40 or 80 or 160 && Strength is >= 0 and <= 100 && Gain is >= 0 and <= 150;
 }
@@ -41,8 +43,20 @@ internal sealed class ResumeStore(string keyName = DesktopSettings.Key) : IResum
         key.DeleteValue(Value);
         if (value is not byte[] { Length: > 0 and <= 32768 } blob) throw new InvalidDataException();
         byte[] data = ProtectedData.Unprotect(blob, null, DataProtectionScope.CurrentUser);
-        try { return JsonSerializer.Deserialize<StreamResume>(data) ?? throw new InvalidDataException(); }
+        try { return Decode(data); }
         finally { CryptographicOperations.ZeroMemory(data); }
+    }
+
+    // v0.7.6 stored the experimental mode separately in the protected
+    // resume record. Never interpret it as a request for the standard mode.
+    internal static StreamResume Decode(ReadOnlyMemory<byte> data)
+    {
+        using var document = JsonDocument.Parse(data);
+        var stream = document.Deserialize<StreamResume>() ?? throw new InvalidDataException();
+        if (!document.RootElement.TryGetProperty("SepFormer", out var legacy) || !legacy.GetBoolean())
+            return stream;
+        if (!stream.Voice || stream.OverlapFocus || stream.MultiTalker) throw new InvalidDataException();
+        return stream with { MultiTalker = true };
     }
 
     public void Write(StreamResume? stream)

@@ -164,6 +164,8 @@ internal sealed unsafe class Stft(Dsp dsp)
         return table.ToArray();
     }
 
+    internal void Reset() => Array.Clear(_tail);
+
     public void Analyze(ReadOnlySpan<float> input, Span<float> spectrum)
     {
         if (input.Length != Size || spectrum.Length != Size + 2) throw new ArgumentException();
@@ -199,6 +201,7 @@ internal sealed unsafe class Converter3(int maxBlock48, Dsp dsp)
     private static readonly float[] Low = new float[Taps], High = new float[Taps];
     internal static ReadOnlySpan<float> LowPass => Low;
     private readonly float[] _history = new float[maxBlock48 + Taps - 1];
+    internal void Reset() => Array.Clear(_history);
 
     static Converter3()
     {

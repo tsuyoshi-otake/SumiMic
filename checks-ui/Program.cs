@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using SumiMic;
 using SumiMic.Core;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 if (args is ["--check-profile", var directory])
 {
@@ -176,9 +177,22 @@ Assert(io.Last!.Job == Job.Enroll && io.Last.Processing == expectedChoice, "enro
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
 Assert(io.Last is {Job: Job.Stream, Isolate: true, BlockMs: 80, Voice.Length:48000, OutputId:UsbAudio.Id}, "voice stream");
-var focus = Find<CheckBox>("OverlapFocus");
-Assert(!focus.IsEnabled && !io.Last.OverlapFocus && !io.Last.ReduceNoise && !B("UpdateNow").IsEnabled,
-    "voice alone by default, no focus change or update during call");
+var focus = Find<ComboBox>("Separation");
+Assert(focus.ItemCount == 3 && Enum.GetValues<VoiceSeparation>().Length == 3,
+    "only supported separation modes are selectable");
+foreach (var separationMode in Enum.GetValues<VoiceSeparation>())
+    Assert(DesktopSettings.DecodeSeparation((int)separationMode) == separationMode, "current selection unchanged");
+Assert(DesktopSettings.DecodeSeparation(3) == VoiceSeparation.MultiTalker &&
+    DesktopSettings.DecodeSeparation(4) == null && DesktopSettings.DecodeSeparation("3") == null,
+    "migrate only the retired v0.7.6 selection");
+Assert(DesktopSettings.ResolveSeparation(null, null) == VoiceSeparation.MultiTalker &&
+    DesktopSettings.ResolveSeparation(null, 0) == VoiceSeparation.Standard &&
+    DesktopSettings.ResolveSeparation(null, 1) == VoiceSeparation.Focus &&
+    DesktopSettings.ResolveSeparation(0, 1) == VoiceSeparation.Standard &&
+    DesktopSettings.ResolveSeparation(2, 0) == VoiceSeparation.MultiTalker, "preserve explicit choices");
+Assert(!focus.IsEnabled && focus.SelectedIndex == 2 && io.Last.Separation == VoiceSeparation.MultiTalker &&
+    !io.Last.ReduceNoise && !B("UpdateNow").IsEnabled && preview.Content?.ToString() == "4秒録音して比較",
+    "multi-talker default, no focus change or update during call");
 Assert(!picker.IsEnabled && io.Last.Processing == expectedChoice, "DSP locked during stream");
 Assert(!preview.IsEnabled && !B("VoiceMode").IsEnabled && Find<Slider>("Gain").IsEnabled, "lock controls");
 Assert(Find<TextBlock>("Timing").Text!.Contains("/ 80 ms　再生待ち 65 ms"), "block budget and playback queue");
@@ -194,22 +208,28 @@ Click("Start");
 Until(() => preview.IsEnabled);
 var blocks = Find<ComboBox>("Block");
 Assert(focus.IsEnabled, "overlap focus available while idle");
-focus.IsChecked = true;
+focus.SelectedIndex = 0;
+Assert(preview.Content?.ToString() == "4秒録音して試聴", "standard mode remains selectable");
+Click("Preview");
+Until(() => preview.IsEnabled);
+Assert(io.Last is { Job:Job.Test, Isolate:true, Separation: VoiceSeparation.Standard }, "standard preview");
+focus.SelectedIndex = 1;
 Assert(preview.Content?.ToString() == "4秒録音して比較", "single capture comparison button");
 foreach (var (index, ms) in new[] { (1, 40), (2, 160) })
 {
     blocks.SelectedIndex = index;
     Click("Preview");
     Until(() => preview.IsEnabled);
-    Assert(io.Last is {Job: Job.Test, Isolate: true, OverlapFocus: true} && io.Last.BlockMs == ms, "VoxLock block selection");
+    Assert(io.Last is {Job: Job.Test, Isolate: true, Separation: VoiceSeparation.Focus} && io.Last.BlockMs == ms, "VoxLock block selection");
 }
+focus.SelectedIndex = 2;
 Click("NoiseMode");
 Click("Preview");
 Until(() => preview.IsEnabled);
-Assert(io.Last is {Job: Job.Test, ReduceNoise: true, Isolate: true, OverlapFocus: true, Voice.Length:48000}, "dual preview");
+Assert(io.Last is {Job: Job.Test, ReduceNoise: true, Isolate: true, Separation: VoiceSeparation.MultiTalker, Voice.Length:48000}, "dual preview");
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
-Assert(io.Last is {Job: Job.Stream, ReduceNoise: true, Isolate: true, OverlapFocus: true}, "dual live stream");
+Assert(io.Last is {Job: Job.Stream, ReduceNoise: true, Isolate: true, Separation: VoiceSeparation.MultiTalker}, "dual live stream");
 Click("Start");
 Until(() => preview.IsEnabled);
 Click("SaveVoice");
@@ -231,7 +251,7 @@ Assert(routes.SelectedIndex == 1 && io.Connections == connections, "refresh leav
 Assert(Find<TextBlock>("DiscordHint").Text!.Contains("CABLE Output"), "optional VB route");
 Click("Start");
 Until(() => Find<TextBlock>("StateLabel").Text == "送信中");
-Assert(io.Last is {Isolate:false, Voice:null, OverlapFocus:false, Processing:DspMode.Auto, OutputId:"vb"}, "noise stream");
+Assert(io.Last is {Isolate:false, Voice:null, Separation:VoiceSeparation.Standard, Processing:DspMode.Auto, OutputId:"vb"}, "noise stream");
 w.Close();
 Until(() => !w.IsVisible);
 io = new FakeAudio { Installed = true, NoInput = true };
@@ -257,7 +277,8 @@ Until(() => WizardButton("Keep").IsEnabled);
 Assert(wizardAudio.Last is { Job: Job.Enroll, OutputId: null } && !store.Exists, "record is memory-only");
 Press(WizardButton("Listen"));
 Until(() => WizardButton("Keep").IsEnabled);
-Assert(wizardAudio.Last is { Job: Job.Test, OutputId: null, Isolate: true }, "preview locally");
+Assert(wizardAudio.Last is { Job: Job.Test, OutputId: null, Isolate: true, Compare:false,
+    Separation:VoiceSeparation.MultiTalker }, "one local multi-talker preview in setup");
 var firstSample = wizardAudio.Last!.Voice!;
 Press(WizardButton("Record"));
 Until(() => WizardButton("Keep").IsEnabled);
@@ -339,11 +360,11 @@ Assert(memory.Last == null && io.Last?.Job == Job.Connect, "first run must be si
 Click("NoiseMode");
 Find<ComboBox>("Input").SelectedIndex = 0; // Non-default microphone
 Find<ComboBox>("Block").SelectedIndex = 2;
-Find<CheckBox>("OverlapFocus").IsChecked = true;
+Find<ComboBox>("Separation").SelectedIndex = 2;
 Find<Slider>("Strength").Value = 55;
 Click("Start");
 Until(Live);
-Assert(memory.Last is { InputId:"webcam", OutputId:UsbAudio.Id, Noise:true, Voice:true, BlockMs:160, OverlapFocus:true },
+Assert(memory.Last is { InputId:"webcam", OutputId:UsbAudio.Id, Noise:true, Voice:true, BlockMs:160, MultiTalker:true, OverlapFocus:false },
     "remember confirmed stream immediately, before shutdown");
 Find<CheckBox>("AutoLevel").IsChecked = false;
 Find<Slider>("Gain").Value = 0;
@@ -351,11 +372,31 @@ Assert(memory.Last is { Gain:0, AutoLevel:false }, "mute saved immediately");
 Quit();
 var sent = memory.Last!;
 Assert(sent is { Gain:0, Strength:55, AutoLevel:false }, "exit while live keeps resume");
+Assert(ResumeStore.Decode(JsonSerializer.SerializeToUtf8Bytes(sent)) == sent, "current record round trip");
+var legacy = JsonSerializer.SerializeToNode(sent with { MultiTalker = false })!.AsObject();
+legacy["SepFormer"] = false;
+Assert(ResumeStore.Decode(JsonSerializer.SerializeToUtf8Bytes(legacy)) == (sent with { MultiTalker = false }),
+    "do not opt standard users into multi-talker");
+legacy["SepFormer"] = true;
+foreach (string flag in new[] { "MultiTalker", "OverlapFocus", "Voice" })
+{
+    legacy[flag] = flag != "Voice";
+    try
+    {
+        ResumeStore.Decode(JsonSerializer.SerializeToUtf8Bytes(legacy));
+        throw new Exception("Conflicting legacy resume flags accepted");
+    }
+    catch (InvalidDataException) { }
+    legacy[flag] = flag == "Voice";
+}
+memory.Last = ResumeStore.Decode(JsonSerializer.SerializeToUtf8Bytes(legacy));
+Assert(memory.Last == sent, "migrate v0.7.6 mode without changing devices, mute or profile");
+Console.WriteLine("Retired selection, saved stream migration and invalid resume checks OK");
 Launch();
 Until(Live);
 Assert(io.Last is { Job:Job.Stream, InputId:"webcam", OutputId:UsbAudio.Id, ReduceNoise:true,
-    Isolate:true, BlockMs:160, Strength:.55f, Gain:0, AutoLevel:false, OverlapFocus:true, Voice.Length:48000 }
-    && Find<CheckBox>("OverlapFocus").IsChecked == true && io.Streams == 1,
+    Isolate:true, BlockMs:160, Strength:.55f, Gain:0, AutoLevel:false, Separation:VoiceSeparation.MultiTalker, Voice.Length:48000 }
+    && Find<ComboBox>("Separation").SelectedIndex == 2 && io.Streams == 1,
     "restart using exact devices, dual filters, saved profile and live levels");
 Assert(Find<TextBlock>("ResumeHint").Text!.Contains("再開しました"), "automatic resume indicated");
 w.Hide();

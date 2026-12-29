@@ -18,6 +18,12 @@ GIRLS = [92, 5414, 149, 3021]
 BOYS = [5551, 2034, 48, 1502]
 WOMEN = [9640, 9611, 2380, 9645]
 MEN = [1293, 9619, 2355, 9634]
+# Disjoint from the original cases. Same-gender pairs first, then mixed.
+PAIRS = [
+    (93, 112), (1061, 49), (2014, 3075), (5017, 3083), (5406, 5428), (3027, 133),
+    (1469, 3), (1046, 1075), (1050, 1465), (3012, 3014), (3007, 5015), (5029, 5220),
+    (6, 44), (1042, 1076), (3631, 3060), (5432, 5547),
+]
 RATE = 16000
 DELAY = 384 * 3 + 189  # VoxStream and both sample rate converters at 48 kHz
 
@@ -47,8 +53,9 @@ def trim(data):
     return fade(normal(y)) if y.size > RATE * .35 else np.zeros(0)
 
 
-def utterances(archive):
-    speakers = GIRLS + BOYS + WOMEN + MEN
+def utterances(archive, speakers=None):
+    if speakers is None:
+        speakers = GIRLS + BOYS + WOMEN + MEN
     files, utterances = {}, {}
     with tarfile.open(archive, "r|gz") as corpus:
         for item in corpus:
@@ -98,6 +105,40 @@ def scenarios(target, kid, woman, man, second):
     yield "room", room(target, 2), room(kid, 5)
     yield "solo", target, silence
     yield "absent", silence, kid
+
+
+def prepare_pairs(folder, archive):
+    """One identical mixture per pair. Swap the three-second enrollment and scoring labels."""
+    speakers = [person for pair in PAIRS for person in pair]
+    assert len(set(speakers)) == 32 and not set(speakers).intersection(GIRLS + BOYS + WOMEN + MEN)
+    data = utterances(archive, speakers)
+    inputs = folder / "set"
+    inputs.mkdir(parents=True, exist_ok=True)
+    for i, pair in enumerate(PAIRS):
+        group = "G" if i < 6 else "B" if i < 12 else "X"
+        a, b = [signal.resample_poly(data[s][1], 3, 1) for s in pair]
+        gain = min(.04, .8 / abs(a + b).max())
+        for j, (t, o) in enumerate([(a, b), (b, a)]):
+            sample = data[pair[j]][0]
+            for suffix, waveform in [("voice", .04*sample), ("ref", gain*t), ("other", gain*o),
+                                     ("mix", gain*(a+b))]:
+                waveform.astype("<f4").tofile(inputs / f"{group}{i:02}{j}_pair.{suffix}")
+
+
+def prepare_controls(folder):
+    """Preserve levels and the profile when removing one speaker from each pair."""
+    output = folder / "controls" / "set"
+    output.mkdir(parents=True, exist_ok=True)
+    for name in ("B060", "B100", "G000", "G030", "X120", "X140"):
+        source = folder / "set" / (name + "_pair")
+        for label, keep in (("solo", "ref"), ("absent", "other")):
+            samples = source.with_suffix("." + keep).read_bytes()
+            for suffix in ("voice", "mix", "ref", "other"):
+                if suffix == "voice":
+                    raw = source.with_suffix(".voice").read_bytes()
+                else:
+                    raw = samples if suffix in ("mix", keep) else bytes(len(samples))
+                (output / f"{name}_{label}.{suffix}").write_bytes(raw)
 
 
 def prepare(folder, archive):
@@ -158,20 +199,24 @@ def report(folder):
         writer.writerow(["case", "mode", *fields])
         for path in sorted((folder / "set").glob("*.mix")):
             x, b = [np.fromfile(path.with_suffix(ext), "<f4").astype(float) for ext in (".ref", ".other")]
-            for mode in ["standard", "focus"]:
+            for mode in ("standard", "focus", "multitalker"):
+                if mode == "multitalker" and not (folder / mode).is_dir():
+                    continue
                 y = np.fromfile(folder / mode / path.stem, "<f4").astype(float)
                 writer.writerow([path.stem, mode, *scores(x, b, y[DELAY:DELAY + len(x)])])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["prepare", "report"])
+    parser.add_argument("command", choices=["prepare", "pairs", "controls", "report"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--archive", type=Path)
     args = parser.parse_args()
-    if args.command == "prepare":
+    if args.command in ("prepare", "pairs"):
         if not args.archive:
             parser.error("--archive is required to prepare the mixtures")
-        prepare(args.directory, args.archive)
+        (prepare_pairs if args.command == "pairs" else prepare)(args.directory, args.archive)
+    elif args.command == "controls":
+        prepare_controls(args.directory)
     else:
         report(args.directory)

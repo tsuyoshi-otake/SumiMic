@@ -11,6 +11,13 @@ internal sealed class VoiceResidual
     private int _position, _quiet;
     private float _gain = 1;
 
+    internal void Reset()
+    {
+        Array.Clear(_powers);
+        _position = _quiet = 0;
+        _gain = 1;
+    }
+
     internal void Apply(ReadOnlySpan<float> mixture, Span<float> isolated)
     {
         if (mixture.Length != isolated.Length || mixture.Length % Hop != 0)

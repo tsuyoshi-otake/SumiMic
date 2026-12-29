@@ -17,17 +17,19 @@ internal static class PreviewChecks
 
     public static void Run()
     {
-        foreach (var (focus, cancel) in new[] { (false, false), (true, false), (true, true) })
+        foreach (var separation in Enum.GetValues<VoiceSeparation>())
+        foreach (bool cancel in new[] { false, true })
         {
+            bool focus = separation != VoiceSeparation.Standard;
             var request = new Request(Job.Test, "mic", null, true, null, 80, 1, 1, true,
-                () => (1, 1, true), OverlapFocus: focus);
+                () => (1, 1, true), Separation: separation);
             int records = 0, loads = 0, live = 0;
             var played = new List<float[]>();
             using var source = new CancellationTokenSource();
             IFilter Load(Request r)
             {
-                if (++live != 1 || r.OverlapFocus != (loads++ == 1)) throw new Exception("preview model order");
-                return new Probe(r.OverlapFocus, () => live--);
+                if (++live != 1 || r.Separation != (loads++ == 1 ? separation : VoiceSeparation.Standard)) throw new Exception("preview model order");
+                return new Probe(r.Separation != VoiceSeparation.Standard, () => live--);
             }
             void Record(float[] y)
             {
@@ -49,6 +51,20 @@ internal static class PreviewChecks
                 played.Count != loads || played.Any(y => y.Any(v => v != 0)))
                 throw new Exception("preview count, cleanup or cancellation");
         }
+        // The setup wizard previews the same model as a call, exactly once.
+        var setup = new Request(Job.Test, "mic", null, true, null, 80, 1, 1, true,
+            () => (1, 1, true), Separation: VoiceSeparation.MultiTalker, Compare: false);
+        int previews = 0;
+        WindowsAudio.Preview(setup, r =>
+        {
+            if (r.Separation != VoiceSeparation.MultiTalker) throw new Exception("setup model");
+            return new Probe(true, () => { });
+        }, y => y[0] = 1, y =>
+        {
+            if (y[0] != .25f) throw new Exception("setup preview");
+            previews++;
+        }, _ => { }, CancellationToken.None);
+        if (previews != 1) throw new Exception("unexpected setup comparison");
         Console.WriteLine("Single capture, ordered comparison, cancellation and clearing preview buffers OK");
     }
 }

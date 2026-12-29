@@ -62,11 +62,12 @@ public sealed partial class MainWindow : Window
         Cable.SelectionChanged += (_, _) => { if (!_loading) Idle(); };
         NoiseMode.Click += (_, _) => Modes(!_noise, _voice);
         VoiceMode.Click += (_, _) => Modes(_noise, !_voice);
-        OverlapFocus.IsChecked = DesktopSettings.Read("OverlapFocus");
-        OverlapFocus.IsCheckedChanged += (_, _) => Idle();
-        OverlapFocus.Click += (_, _) =>
+        Separation.SelectedIndex = (int)DesktopSettings.ReadSeparation();
+        Separation.SelectionChanged += (_, _) =>
         {
-            try { DesktopSettings.Write("OverlapFocus", OverlapFocus.IsChecked == true); }
+            Idle();
+            if (_loading || _resuming) return;
+            try { DesktopSettings.WriteSeparation(SelectedSeparation); }
             catch (Exception) { NotifyUser("声の重なり対策の設定を保存できませんでした。"); }
         };
         Strength.ValueChanged += (_, _) => Levels();
@@ -129,6 +130,13 @@ public sealed partial class MainWindow : Window
         Idle();
     }
 
+    private VoiceSeparation SelectedSeparation => Separation.SelectedIndex switch
+    {
+        1 => VoiceSeparation.Focus,
+        2 => VoiceSeparation.MultiTalker,
+        _ => VoiceSeparation.Standard
+    };
+
     private void Levels()
     {
         Volatile.Write(ref _strength, (float)Strength.Value / 100);
@@ -176,7 +184,7 @@ public sealed partial class MainWindow : Window
         Input.IsEnabled = ready && mic;
         Cable.IsEnabled = ready && route != null;
         Setup.IsEnabled = Refresh.IsEnabled = NoiseMode.IsEnabled = VoiceMode.IsEnabled = ready;
-        SimdPicker.IsEnabled = Block.IsEnabled = OverlapFocus.IsEnabled = ready;
+        SimdPicker.IsEnabled = Block.IsEnabled = Separation.IsEnabled = ready;
         NoiseOptions.IsEnabled = AutoLevel.IsEnabled = Gain.IsEnabled = ready || (_current != null && _job == Job.Stream);
         Enroll.IsEnabled = ready && mic;
         Forget.IsEnabled = ready;
@@ -188,7 +196,7 @@ public sealed partial class MainWindow : Window
             : _saved ? "登録済み　このPCに保存済み" : _store?.Exists == true ? "一時登録中　前の見本は保存済み" : "一時登録中　終了時に消去";
         Enroll.Content = _sample == null ? "声を4秒登録" : "再登録";
         Preview.IsEnabled = ready && canSend;
-        Preview.Content = _voice && OverlapFocus.IsChecked == true ? "4秒録音して比較" : "4秒録音して試聴";
+        Preview.Content = _voice && SelectedSeparation != VoiceSeparation.Standard ? "4秒録音して比較" : "4秒録音して試聴";
         Start.IsEnabled = !_loading && (_current != null || setup || mic);
         Start.Classes.Set("stopping", _current != null);
         UpdateResumeHint();
@@ -212,9 +220,10 @@ public sealed partial class MainWindow : Window
     {
         ReadyControls();
         string? text = Input.SelectedItem == null ? "マイクを接続して「デバイスを再検出」を押してください。"
-            : _voice && _sample == null ? "VoxLock を使うには、先に声を登録してください。"
+            : _voice && _sample == null ? "自分の声を先に登録してください。"
             : Cable.SelectedItem is not Device { NeedsSetup: false } ? "「仮想マイクの準備」から設定してください。試聴はそのまま使えます。"
-            : _voice && OverlapFocus.IsChecked == true ? "「4秒録音して比較」で同じ録音を対策オフ、オンの順に再生します。"
+            : _voice && SelectedSeparation == VoiceSeparation.MultiTalker ? "標準 → 多人数AI の順で比較できます。本人が黙る場面も試してください。"
+            : _voice && SelectedSeparation == VoiceSeparation.Focus ? "「4秒録音して比較」で同じ録音を標準、従来の対策の順に再生します。"
             : _voice && _noise ? "声を抽出してから環境音を抑えます。音が途切れたら片方をオフにしてください。"
             : Cable.SelectedItem is Device { Id: UsbAudio.Id } && _audio.ConnectedMic != null
                 ? "仮想マイクは接続済みです。「送信を開始」を押すまで無音です。"
@@ -314,7 +323,7 @@ public sealed partial class MainWindow : Window
             Block.SelectedIndex switch { 1 => 40, 2 => 160, _ => 80 }, _strength, _gain, _autoLevel,
             () => (Volatile.Read(ref _strength), Volatile.Read(ref _gain), Volatile.Read(ref _autoLevel)),
             (SimdPicker.SelectedItem as DspChoice)?.Mode ?? DspMode.Auto, ReduceNoise: _noise,
-            OverlapFocus: _voice && job is (Job.Test or Job.Stream) && OverlapFocus.IsChecked == true);
+            Separation: _voice && job is (Job.Test or Job.Stream) ? SelectedSeparation : VoiceSeparation.Standard);
         string? message = null;
         bool error = false;
         double previewMs = 0;
@@ -329,6 +338,7 @@ public sealed partial class MainWindow : Window
                     ConfirmStream(request);
                     ReadyControls();
                 }
+                else if (v.Sending && !IsVisible) return;
                 ShowStatus(v);
             });
         }

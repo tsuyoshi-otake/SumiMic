@@ -14,7 +14,8 @@ public sealed class AudioPump : IDisposable
     private bool _autoLevel;
     private readonly Thread _worker;
     private readonly bool _onDemand;
-    private bool _stopped, _reading;
+    private bool _stopped, _reading, _reset;
+    private const int ReaderTimeoutMs = 200;
     private Exception? _failure;
     private float _inPeak, _outPeak;
     private double _ms;
@@ -23,6 +24,7 @@ public sealed class AudioPump : IDisposable
     public float Strength { get => Volatile.Read(ref _strength); set => Volatile.Write(ref _strength, Math.Clamp(value, 0, 1)); }
 
     public bool AutoLevel { get => Volatile.Read(ref _autoLevel); set => Volatile.Write(ref _autoLevel, value); }
+    internal bool WaitingForReader { get { lock (_gate) return _onDemand && !_reading; } }
 
     public AudioPump(IFilter filter, float strength, float gain, bool autoLevel = false, DspMode mode = DspMode.Auto, bool onDemand = false)
     {
@@ -77,6 +79,13 @@ public sealed class AudioPump : IDisposable
             }
             _inPeak = Math.Max(peak, _inPeak);
             _ticks = Environment.TickCount64;
+            if (_onDemand)
+            {
+                // Keep capture health and the input meter live. Never enqueue
+                // microphone data or wake the worker without a USB reader.
+                if (_reading && _ticks - _renderTicks > ReaderTimeoutMs) PauseLocked();
+                if (!_reading) return;
+            }
             // A backlog must not become a delayed conversation. Never bypass
             // the model. A visible stop is preferable to passing raw speech.
             if (input.Length > _capture.Free)
@@ -112,7 +121,7 @@ public sealed class AudioPump : IDisposable
         {
             if (_stopped) { mono.Clear(); return; }
             long now = Environment.TickCount64;
-            if (_onDemand && now - _renderTicks > 200) _playback.Clear();
+            if (_onDemand && _reading && now - _renderTicks > ReaderTimeoutMs) PauseLocked();
             _reading = true;
             _renderTicks = now;
             _playback.ReadMono(mono);
@@ -121,11 +130,22 @@ public sealed class AudioPump : IDisposable
 
     internal void PauseOutput()
     {
-        lock (_gate)
-        {
-            _reading = false;
-            _playback.Clear();
-        }
+        lock (_gate) PauseLocked();
+    }
+
+    private void PauseLocked()
+    {
+        if (!_reading) return;
+        _reading = false;
+        _playback.Clear();
+        if (!_onDemand) return;
+        _capture.Clear();
+        _outPeak = _correction = 0;
+        _ms = 0;
+        // Only the worker touches the filter. This flag also invalidates
+        // an in-flight block if a new reader connects before it completes.
+        _reset = true;
+        Monitor.Pulse(_gate);
     }
 
     private void Work()
@@ -137,11 +157,21 @@ public sealed class AudioPump : IDisposable
         {
             while (true)
             {
+                bool reset;
                 lock (_gate)
                 {
-                    while (!_stopped && _capture.Count < n) Monitor.Wait(_gate);
+                    while (!_stopped && !_reset && _capture.Count < n) Monitor.Wait(_gate);
                     if (_stopped) break;
-                    _capture.Read(x);
+                    reset = _reset;
+                    _reset = false;
+                    if (!reset) _capture.Read(x);
+                }
+                if (reset)
+                {
+                    Array.Clear(x);
+                    Array.Clear(y);
+                    if (_filter is IStreamReset state) state.Reset();
+                    continue;
                 }
                 long start = Stopwatch.GetTimestamp();
                 float peak = _filter.Process(x, y, Strength, Gain, AutoLevel);
@@ -149,12 +179,10 @@ public sealed class AudioPump : IDisposable
                 lock (_gate)
                 {
                     if (_stopped) break;
-                    if (_onDemand && _reading && Environment.TickCount64 - _renderTicks > 200)
-                    {
-                        _reading = false;
-                        _playback.Clear();
-                    }
-                    if (!_onDemand || _reading) _playback.Write(y);
+                    if (_onDemand && _reading && Environment.TickCount64 - _renderTicks > ReaderTimeoutMs)
+                        PauseLocked();
+                    if (_reset || (_onDemand && !_reading)) continue;
+                    _playback.Write(y);
                     _ms = _ms == 0 ? ms : .92 * _ms + .08 * ms;
                     _correction = _filter.CorrectionDb;
                     _outPeak = Math.Max(peak, _outPeak);

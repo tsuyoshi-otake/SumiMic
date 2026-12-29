@@ -2,16 +2,17 @@ namespace SumiMic.Core;
 
 // Keep both models' streaming state. The 10 ms DPDFNet2 hops fit every
 // VoxLock block. Only the last stage adjusts the output volume.
-public sealed class CombinedFilter : IFilter
+public sealed class CombinedFilter : IFilter, IStreamReset
 {
     private readonly IFilter _noise, _voice;
     private readonly float[] _stage;
     public int BlockSamples => _voice.BlockSamples;
     public float CorrectionDb => _noise.CorrectionDb;
 
-    public CombinedFilter(string folder, float[] sample, int milliseconds, DspMode mode, bool overlapFocus = false)
+    public CombinedFilter(string folder, float[] sample, int milliseconds, DspMode mode,
+        VoiceSeparation separation = VoiceSeparation.Standard)
     {
-        _voice = new VoxLock(folder, sample, milliseconds, mode: mode, overlapFocus: overlapFocus);
+        _voice = new VoxLock(folder, sample, milliseconds, mode: mode, separation: separation);
         try
         {
             _stage = new float[BlockSamples];
@@ -33,6 +34,13 @@ public sealed class CombinedFilter : IFilter
             peak = Math.Max(peak, _noise.Process(source, output.Slice(i, source.Length), strength, gain, autoLevel));
         }
         return peak;
+    }
+
+    void IStreamReset.Reset()
+    {
+        ((IStreamReset)_voice).Reset();
+        ((IStreamReset)_noise).Reset();
+        Array.Clear(_stage);
     }
 
     public void Dispose()

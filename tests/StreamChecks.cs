@@ -23,8 +23,61 @@ static class StreamChecks
         if (!ok) throw new Exception(why);
     }
 
+    private sealed class Slow : IFilter, IStreamReset
+    {
+        public int BlockSamples => 480;
+        public float CorrectionDb => 0;
+        public readonly ManualResetEventSlim Started = new(), Finish = new();
+        public int Calls, Resets;
+        public float Process(ReadOnlySpan<float> input, Span<float> output, float strength, float gain, bool autoLevel)
+        {
+            if (Interlocked.Increment(ref Calls) == 1)
+            {
+                Started.Set();
+                if (!Finish.Wait(3000)) throw new TimeoutException();
+            }
+            input.CopyTo(output);
+            return 0;
+        }
+        public void Reset() => Interlocked.Increment(ref Resets);
+        public void Dispose() { Started.Dispose(); Finish.Dispose(); }
+    }
+
+    private static void Demand()
+    {
+        using var filter = new Slow();
+        using var pump = new AudioPump(filter, 1, 1, onDemand: true);
+        var x = Enumerable.Repeat(.75f, 480).ToArray();
+        var y = new float[480];
+        // Far beyond the queue capacity. Keep the input meter, skip all inference.
+        for (int i = 0; i < 300; i++) pump.Push(x);
+        Require(pump.WaitingForReader && pump.Status() is { input:.75f, error:null } &&
+            filter.Calls == 0, "idle USB ran inference or filled queue");
+        pump.PullMono(y);
+        pump.Push(x);
+        Require(filter.Started.Wait(2000), "no inference after USB start");
+        pump.Push(x.AsSpan(0, 240));
+        pump.PauseOutput();
+        pump.Push(x);
+        pump.PullMono(y);
+        Require(y.All(v => v == 0), "old output after reconnect");
+        Array.Fill(x, -.25f);
+        for (int i = 0; i < 4; i++) pump.Push(x);
+        filter.Finish.Set();
+        Require(SpinWait.SpinUntil(() => pump.Status().queuedMs >= 40, 2000), "no output after reconnect");
+        pump.PullMono(y);
+        Require(y.All(v => v == -.25f) && filter.Resets == 1 && filter.Calls == 5,
+            "old partial input or in-flight result escaped on reconnect");
+        Thread.Sleep(230);
+        pump.Push(x);
+        Require(SpinWait.SpinUntil(() => Volatile.Read(ref filter.Resets) == 2, 2000) &&
+            pump.WaitingForReader && filter.Calls == 5 && pump.Status().queuedMs == 0, "reader timeout");
+        Console.WriteLine("USB idle, reader timeout and immediate reconnect during inference OK");
+    }
+
     public static void Run(float[] input)
     {
+        Demand();
         var y = new float[960];
         using (var filter = new HalfLevel())
         using (var pump = new AudioPump(filter, 1, 1))

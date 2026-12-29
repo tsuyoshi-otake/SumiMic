@@ -15,7 +15,8 @@ internal enum Job { Connect, Enroll, Test, Stream }
 internal record Request(Job Job, string InputId, string? OutputId, bool Isolate,
     float[]? Voice, int BlockMs, float Strength, float Gain, bool AutoLevel,
     Func<(float strength, float gain, bool autoLevel)> Levels,
-    DspMode Processing = DspMode.Auto, bool ReduceNoise = false, bool OverlapFocus = false);
+    DspMode Processing = DspMode.Auto, bool ReduceNoise = false, VoiceSeparation Separation = VoiceSeparation.Standard,
+    bool Compare = true);
 internal record Update(string Status, string Text, float Input = 0, float Output = 0,
     double TimeMs = 0, int Gaps = 0, bool Sending = false, float CorrectionDb = 0,
     int QueuedMs = 0, int BudgetMs = 0);
@@ -110,8 +111,8 @@ internal sealed class WindowsAudio : IAudio, IDisposable
         if (!request.Isolate) throw new InvalidOperationException("ノイズ除去モードを選んでください。");
         var voice = request.Voice ?? throw new InvalidOperationException("先に声を登録してください。");
         return request.ReduceNoise
-            ? new CombinedFilter(path, voice, request.BlockMs, request.Processing, request.OverlapFocus)
-            : new VoxLock(path, voice, request.BlockMs, mode: request.Processing, overlapFocus: request.OverlapFocus);
+            ? new CombinedFilter(path, voice, request.BlockMs, request.Processing, request.Separation)
+            : new VoxLock(path, voice, request.BlockMs, mode: request.Processing, separation: request.Separation);
     }
 
     public float[]? Run(Request r, Action<Update> report, CancellationToken stop)
@@ -221,7 +222,9 @@ internal sealed class WindowsAudio : IAudio, IDisposable
                 var s = pump.Status();
                 if (s.error != null) throw s.error;
                 int budget = filter.BlockSamples / 48;
-                report(new("送信中", s.ms > budget * .93
+                report(new("送信中", pump.WaitingForReader
+                    ? "仮想マイクの使用待ちです。Discord / Teams で選ぶと自動で音声処理を開始します。"
+                    : s.ms > budget * .93
                     ? "処理負荷が高くなっています。音切れが続くと送信を停止します。"
                     : hint,
                     s.input, s.output, s.ms, s.gaps, true, s.correction, s.queuedMs, budget));
@@ -302,14 +305,14 @@ internal sealed class WindowsAudio : IAudio, IDisposable
     internal static void Preview(Request r, Func<Request, IFilter> load, Action<float[]> record,
         Action<float[]> play, Action<Update> report, CancellationToken stop)
     {
-        bool compare = r.Isolate && r.OverlapFocus;
+        bool compare = r.Compare && r.Isolate && r.Separation != VoiceSeparation.Standard;
         float[]? replay = null;
         try
         {
             for (int pass = 0; pass < (compare ? 2 : 1); pass++)
             {
                 stop.ThrowIfCancellationRequested();
-                using var filter = load(r with { OverlapFocus = pass == 1 });
+                using var filter = load(compare && pass == 0 ? r with { Separation = VoiceSeparation.Standard } : r);
                 WarmUp(filter, r, stop);
                 int n = filter.BlockSamples;
                 float[] y = replay ?? new float[VoiceSample.Count + 2 * n + 4800 / n * n];
@@ -320,7 +323,8 @@ internal sealed class WindowsAudio : IAudio, IDisposable
                         record(y);
                         if (compare) replay = y.ToArray();
                     }
-                    string label = !compare ? "処理後の音声" : pass == 0 ? "① 重なり対策オフ" : "② 重なり対策オン";
+                    string label = !compare ? "処理後の音声" : pass == 0 ? "① 標準"
+                        : r.Separation == VoiceSeparation.MultiTalker ? "② 多人数AI" : "② 従来の重なり対策";
                     long start = Stopwatch.GetTimestamp();
                     for (int i = 0; i < y.Length; i += n)
                     {

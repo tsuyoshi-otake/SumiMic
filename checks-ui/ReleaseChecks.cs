@@ -2,6 +2,7 @@ using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text.Json;
 using SumiMic;
+using SumiMic.Core;
 
 internal static class ReleaseChecks
 {
@@ -69,6 +70,14 @@ internal static class ReleaseChecks
             resume.Write(null);
             if (resume.Take() != null) throw new Exception("Stream stop");
             using var key = Registry.CurrentUser.CreateSubKey(keyName);
+            if (DesktopSettings.ReadSeparation(keyName) != VoiceSeparation.MultiTalker) throw new Exception("fresh default");
+            key.SetValue("OverlapFocus", 0);
+            if (DesktopSettings.ReadSeparation(keyName) != VoiceSeparation.Standard) throw new Exception("legacy opt-out");
+            key.SetValue("OverlapFocus", 1);
+            if (DesktopSettings.ReadSeparation(keyName) != VoiceSeparation.Focus) throw new Exception("legacy opt-in");
+            key.SetValue("VoiceSeparation", 2);
+            if (DesktopSettings.ReadSeparation(keyName) != VoiceSeparation.MultiTalker) throw new Exception("saved selection");
+            Console.WriteLine("Windows multi-talker default and saved selection precedence OK");
             key.SetValue("ActiveStreamV1", new byte[] { 1, 2, 3 }, RegistryValueKind.Binary);
             try { resume.Take(); throw new Exception("Invalid stream state accepted"); }
             catch (CryptographicException) { }
