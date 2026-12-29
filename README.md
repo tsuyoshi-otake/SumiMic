@@ -4,11 +4,13 @@
 
 マイクの環境音や周囲の話し声を端末内で抑え、Microsoft Teams と Discord に渡す Windows x64 用の試作アプリです。NVIDIA 製 GPU や RTX Voice は不要です。
 
-**SumiMic 仮想マイクは個人テスト用です。** VB-CABLE なしで使えるよう、Windows の USB Audio と、同梱の [USBip-win2](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) を組み合わせました。初回のドライバー導入には管理者権限が必要です。Windows 実機での認識と実際の会議・通話は未確認です。[検証の範囲](VERIFICATION.md) を確認してください。
+**このリポジトリではソースコードを公開しています。** [ビルド手順](#ソースから-windows-x64-版をビルドする) に沿ってポータブル版とセットアップを作成できます。学習済みモデルと [USBip-win2](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) はビルド時に取得し、SHA-256 を照合します。
+
+仮想マイクは Windows の USB Audio と USBip-win2 を使います。VB-CABLE は不要です。仮想 USB の識別子は[個人試験用](https://pid.codes/1209/000F/)のため、ビルド済み EXE・ZIP の一般配布は行っていません。Windows 実機での認識と実際の通話は未確認です。[検証の範囲](VERIFICATION.md) を確認してください。
 
 ![模擬マイクと SumiMic 仮想マイクを選択した画面](docs/SumiMic.png)
 
-## 統合セットアップ
+## ビルド後のセットアップ
 
 [セットアップの選択画面](docs/SumiMic-setup.png)
 
