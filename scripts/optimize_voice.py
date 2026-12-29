@@ -1,4 +1,4 @@
-"""Build-time layout pass for the pinned VoxLock Multi-talker model."""
+"""Build-time layout pass for the pinned VoxLock v2 and Multi-talker models."""
 from pathlib import Path
 
 from models import verify
@@ -9,15 +9,15 @@ def time_major(source: Path, output: Path):
     import onnx
     from onnx import helper
 
-    if source.name != "multi_chunk_int8.onnx":
-        raise ValueError("Expected the pinned multi-talker chunk model")
+    if source.name not in ("chunk_int8.onnx", "multi_chunk_int8.onnx"):
+        raise ValueError("Expected the pinned VoxLock chunk model")
     verify(source)
     model = onnx.load(source)
     graph = model.graph
     nodes = list(graph.node)
     by_name = {node.name: i for i, node in enumerate(nodes)}
 
-    # This pass is specific to the SHA-256-verified export above. Keep all
+    # This pass only supports the two SHA-256-verified exports. Keep all
     # reduction axes and all rows inside the reductions in their original
     # order. Only independent rows of the projections change position.
     first = by_name["/norm/Transpose"]
@@ -26,7 +26,7 @@ def time_major(source: Path, output: Path):
     states = [node for node in body if node.op_type == "Concat"]
     layers = [node for node in body if node.op_type != "Concat"]
     if len(layers) != 6 * 34 or len(states) != 2:
-        raise ValueError("Unexpected multi-talker graph")
+        raise ValueError("Unexpected VoxLock graph")
 
     def transpose(node, x, axes):
         return helper.make_node("Transpose", [x], [node.output[0]], name=node.name, perm=axes)
@@ -39,7 +39,7 @@ def time_major(source: Path, output: Path):
         if [block[i].op_type for i in (1, 3, 11, 16, 21, 30)] != [
                 "LayerNormalization", "DynamicQuantizeLSTM", "Add",
                 "InstanceNormalization", "DynamicQuantizeLSTM", "Add"]:
-            raise ValueError(f"Unexpected multi-talker layer {index}")
+            raise ValueError(f"Unexpected VoxLock layer {index}")
 
         # Normalize each 128-element row. The time LSTM already consumes
         # [time, band, channel], and GEMM uses all time*band rows unchanged.
@@ -77,4 +77,4 @@ def time_major(source: Path, output: Path):
             del graph.initializer[i]
     onnx.checker.check_model(model)
     onnx.save(model, output)
-    print(f"Multi-talker layout verified: {len(nodes)} -> {len(graph.node)} operators")
+    print(f"{source.name} layout verified: {len(nodes)} -> {len(graph.node)} operators")

@@ -32,6 +32,7 @@
               <Button x:Name="Listen" Grid.Column="1" HorizontalAlignment="Stretch" Height="44" Content="4秒録音して試聴"
                       ToolTip.Tip="ヘッドホンを使い、もう一度話してください。処理後の声を再生します。"/>
             </Grid>
+            <TextBlock x:Name="PreviewModel" Classes="muted" LineHeight="19" TextWrapping="Wrap"/>
           </StackPanel>
         </Border>
         <TextBlock x:Name="Privacy" Classes="muted" LineHeight="20" TextWrapping="Wrap"

@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="SumiMic.MainWindow" Width="668" Height="870"
+        x:Class="SumiMic.MainWindow" Width="668" Height="900"
         MinHeight="480" MinWidth="535" Title="SumiMic"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource Canvas}"
         Foreground="{DynamicResource Ink}" FontSize="14" Icon="/App.ico">
@@ -60,8 +60,8 @@
             </Grid>
           </Grid>
         </Border>
-        <Border Classes="card">
-          <StackPanel Spacing="10">
+        <Border Classes="card" Padding="18,12">
+          <StackPanel x:Name="FilterOptions" Spacing="10">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock x:Name="FilterTitle" Classes="heading" VerticalAlignment="Center" Text="ノイズ除去モード"/>
               <Button x:Name="Bypass" Grid.Column="1" FontSize="13" Padding="12,5" Content="フィルターをオフ"
@@ -89,7 +89,7 @@
               <Slider x:Name="Strength" Grid.Column="1" Value="100" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="除去の強さ"/>
               <TextBlock Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" x:Name="StrengthValue" Text="100%"/>
             </Grid>
-            <StackPanel x:Name="VoiceOptions" Spacing="8">
+            <StackPanel x:Name="VoiceOptions" Spacing="6">
               <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                 <TextBlock TextWrapping="Wrap" Margin="0,0,6,0" x:Name="VoiceText" Classes="muted" VerticalAlignment="Center"/>
                 <Button Grid.Column="1" x:Name="Enroll" FontSize="13" Content="声を4秒登録"/>
@@ -104,14 +104,35 @@
                   <ComboBoxItem Content="省CPU　160 ms" ToolTip.Tip="遅延が増えます。"/>
                 </ComboBox>
                 <ComboBox x:Name="Separation" Grid.Column="2" Margin="10,0,0,0" Width="190"
-                          AutomationProperties.Name="声の重なり対策"
-                          ToolTip.Tip="多人数AIは同時に話す声の分離を優先します。似た声を取り違えたり、本人が黙ると相手の声が残ったりすることがあります。">
+                          AutomationProperties.Name="声の重なり対策">
                   <ComboBoxItem Content="重なり対策なし"/>
                   <ComboBoxItem Content="重なり対策　従来"/>
                   <ComboBoxItem Content="重なり対策　多人数AI"/>
                 </ComboBox>
               </Grid>
             </StackPanel>
+            <Border x:Name="ModelDetails" BorderBrush="{DynamicResource BorderLine}" BorderThickness="2,0,0,0" Padding="10,0,0,0">
+              <StackPanel Spacing="4" Grid.IsSharedSizeScope="True">
+                <Grid x:Name="VoiceGuide" ColumnSpacing="12">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="ModelName"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="VoiceModel" FontSize="13" FontWeight="SemiBold" LineHeight="20"/>
+                  <TextBlock x:Name="VoiceDescription" Grid.Column="1" FontSize="13" LineHeight="20"
+                             Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                </Grid>
+                <Grid x:Name="NoiseGuide" IsVisible="False" ColumnSpacing="12">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="ModelName"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="DPDFNet2" FontSize="13" FontWeight="SemiBold" LineHeight="20"/>
+                  <TextBlock x:Name="NoiseDescription" Grid.Column="1" FontSize="13" LineHeight="20"
+                             Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                </Grid>
+              </StackPanel>
+            </Border>
             <TextBlock x:Name="RawHint" IsVisible="False" TextWrapping="Wrap" Foreground="{DynamicResource InfoInk}"
                        Text="周囲の声や環境音も届きます。自動音量調整はオフです。出力音量は変更できます。"/>
             <Grid x:Name="LevelOptions" ColumnDefinitions="Auto,*" ColumnSpacing="8">

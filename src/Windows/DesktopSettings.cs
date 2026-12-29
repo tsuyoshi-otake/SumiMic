@@ -17,15 +17,9 @@ internal static class DesktopSettings
         _ => null
     };
 
-    // v0.7.4 wrote the checkbox only on a click. A saved zero was an
-    // explicit opt-out, whereas a missing value should use the new default.
+    // Preserve explicit choices, including the old v0.7.4 checkbox.
     internal static VoiceSeparation ResolveSeparation(object? selected, object? legacy) =>
-        DecodeSeparation(selected) ?? (legacy switch
-        {
-            1 => VoiceSeparation.Focus,
-            0 => VoiceSeparation.Standard,
-            _ => VoiceSeparation.MultiTalker
-        });
+        DecodeSeparation(selected) ?? (legacy is 1 ? VoiceSeparation.Focus : VoiceSeparation.Standard);
 
     internal static VoiceSeparation ReadSeparation(string keyName = Key)
     {

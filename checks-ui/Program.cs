@@ -87,12 +87,19 @@ Until(() => B("Refresh").IsEnabled && Find<ComboBox>("Input").SelectedItem != nu
 Assert(w.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark, "dark by default");
 Assert(!preview.IsEnabled && start.Content?.ToString() == "声を4秒登録" &&
     B("VoiceMode").Classes.Contains("chosen") && !B("NoiseMode").Classes.Contains("chosen"), "voice only by default");
+Assert(Find<ComboBox>("Separation").SelectedIndex == 0 &&
+    Find<TextBlock>("VoiceModel").Text == "VoxLock v2" && Find<TextBlock>("VoiceDescription").Text!.Contains("登録した声") &&
+    Find<Grid>("VoiceGuide").IsVisible && !Find<Grid>("NoiseGuide").IsVisible, "standard explanation before enrollment");
+Shot("fresh");
 Click("VoiceMode");
+Assert(!Find<Border>("ModelDetails").IsVisible, "no stale guide in raw mode");
 Assert(preview.IsEnabled && !B("VoiceMode").Classes.Contains("chosen") &&
     Find<TextBlock>("RawHint").IsVisible && !Find<Grid>("LevelOptions").IsVisible, "unfiltered without enrollment");
 Click("Bypass");
 Click("NoiseMode");
 Assert(B("VoiceMode").Classes.Contains("chosen") && !preview.IsEnabled, "dual mode needs enrollment");
+Assert(Find<Grid>("VoiceGuide").IsVisible && Find<Grid>("NoiseGuide").IsVisible &&
+    Find<TextBlock>("NoiseDescription").Text!.Contains("抽出した後"), "dual processing order");
 Click("VoiceMode");
 Until(() => preview.IsEnabled);
 if (args is ["--memory", var folder, var mode])
@@ -195,19 +202,30 @@ foreach (var separationMode in Enum.GetValues<VoiceSeparation>())
 Assert(DesktopSettings.DecodeSeparation(3) == VoiceSeparation.MultiTalker &&
     DesktopSettings.DecodeSeparation(4) == null && DesktopSettings.DecodeSeparation("3") == null,
     "migrate only the retired v0.7.6 selection");
-Assert(DesktopSettings.ResolveSeparation(null, null) == VoiceSeparation.MultiTalker &&
+Assert(DesktopSettings.ResolveSeparation(null, null) == VoiceSeparation.Standard &&
+    DesktopSettings.ResolveSeparation(99, null) == VoiceSeparation.Standard &&
+    DesktopSettings.ResolveSeparation("2", "bad") == VoiceSeparation.Standard &&
+    DesktopSettings.ResolveSeparation(3, 0) == VoiceSeparation.MultiTalker &&
     DesktopSettings.ResolveSeparation(null, 0) == VoiceSeparation.Standard &&
     DesktopSettings.ResolveSeparation(null, 1) == VoiceSeparation.Focus &&
     DesktopSettings.ResolveSeparation(0, 1) == VoiceSeparation.Standard &&
     DesktopSettings.ResolveSeparation(2, 0) == VoiceSeparation.MultiTalker, "preserve explicit choices");
-Assert(focus.IsEnabled && focus.SelectedIndex == 2 && io.Last.Separation == VoiceSeparation.MultiTalker &&
-    !io.Last.ReduceNoise && B("UpdateNow").IsEnabled && preview.Content?.ToString() == "4秒録音して比較",
-    "multi-talker default, live focus and update");
+Assert(focus.IsEnabled && focus.SelectedIndex == 0 && io.Last.Separation == VoiceSeparation.Standard &&
+    !io.Last.ReduceNoise && B("UpdateNow").IsEnabled && preview.Content?.ToString() == "4秒録音して試聴",
+    "standard voice default, live focus and update");
+Assert(focus.Items.Cast<ComboBoxItem>().All(item => ToolTip.GetTip(item) is string tip && tip.Contains("VoxLock")),
+    "each voice mode has a model explanation");
 Assert(picker.IsEnabled && io.Last.Processing == expectedChoice, "live DSP");
 Assert(!preview.IsEnabled && B("VoiceMode").IsEnabled && Find<Slider>("Gain").IsEnabled, "live controls");
 Assert(Find<TextBlock>("Timing").Text!.Contains("/ 80 ms　再生待ち 65 ms"), "block budget and playback queue");
 Assert(agc.IsEnabled && io.Last.AutoLevel && Find<TextBlock>("AutoValue").Text!.Contains("dB"), "live correction");
 Shot("voice");
+focus.SelectedIndex = 2;
+Until(() => io.Last!.Separation == VoiceSeparation.MultiTalker && Find<TextBlock>("StateLabel").Text == "送信中");
+Assert(Find<TextBlock>("VoiceModel").Text == "VoxLock Multi-talker" &&
+    Find<TextBlock>("VoiceDescription").Text!.Contains("同時") && preview.Content?.ToString() == "4秒録音して比較",
+    "explanation follows live switch");
+Shot("multi");
 agc.IsChecked = false;
 Assert(!io.Last.Levels().autoLevel, "live manual");
 agc.IsChecked = true;
@@ -230,6 +248,9 @@ Until(() => preview.IsEnabled);
 Assert(io.Last is { Job:Job.Test, Isolate:true, Separation: VoiceSeparation.Standard }, "standard preview");
 focus.SelectedIndex = 1;
 Assert(preview.Content?.ToString() == "4秒録音して比較", "single capture comparison button");
+Assert(Find<TextBlock>("VoiceModel").Text!.Contains("補正") &&
+    Find<TextBlock>("VoiceDescription").Text!.Contains("高さ"), "focus uses pitch correction");
+Shot("focus");
 foreach (var (index, ms) in new[] { (1, 40), (2, 160) })
 {
     blocks.SelectedIndex = index;
@@ -256,6 +277,8 @@ picker.SelectedIndex = 0;
 Click("VoiceMode");
 io.Cable = true;
 Assert(preview.Content?.ToString() == "4秒録音して試聴", "noise only skips comparison");
+Assert(Find<Grid>("NoiseGuide").IsVisible && !Find<Grid>("VoiceGuide").IsVisible &&
+    Find<TextBlock>("NoiseDescription").Text!.Contains("区別しません"), "noise alone does not select a speaker");
 Click("Refresh");
 Until(() => preview.IsEnabled);
 routes.SelectedIndex = 1;
@@ -293,7 +316,8 @@ Assert(wizardAudio.Last is { Job: Job.Enroll, OutputId: null } && !store.Exists,
 Press(WizardButton("Listen"));
 Until(() => WizardButton("Keep").IsEnabled);
 Assert(wizardAudio.Last is { Job: Job.Test, OutputId: null, Isolate: true, Compare:false,
-    Separation:VoiceSeparation.MultiTalker }, "one local multi-talker preview in setup");
+    Separation:VoiceSeparation.Standard } && wizard.FindControl<TextBlock>("PreviewModel")!.Text!.Contains("VoxLock v2"),
+    "one local standard preview in setup");
 var firstSample = wizardAudio.Last!.Voice!;
 Press(WizardButton("Record"));
 Until(() => WizardButton("Keep").IsEnabled);
@@ -430,6 +454,7 @@ using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4)))
     Dispatcher.UIThread.MainLoop(deadline.Token);
 }
 Assert(memory.Last?.Gain == 100 && io.Last!.Levels().gain == 1, "live updates persisted while streaming");
+Assert(Find<TextBlock>("VoiceModel").Text == "VoxLock Multi-talker", "resumed model explanation");
 Shot("resumed");
 Click("Start");
 Assert(memory.Last == null, "explicit stop clears resume immediately");

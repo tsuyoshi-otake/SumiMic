@@ -9,6 +9,7 @@ public sealed partial class VoiceSetup : Window
 {
     private readonly IAudio _audio;
     private readonly IVoiceStore _store;
+    private readonly VoiceSeparation _separation = DesktopSettings.ReadSeparation();
     private VoiceProfile? _profile;
     private CancellationTokenSource? _running;
     private bool _closing, _scanning, _closed;
@@ -20,6 +21,8 @@ public sealed partial class VoiceSetup : Window
         InitializeComponent();
         _audio = audio;
         _store = store;
+        var (name, description) = ModelGuide.Voice(_separation);
+        PreviewModel.Text = $"試聴モデル　{name}　{description}";
         if (store.Exists)
         {
             Skip.Content = "前の登録を残す";
@@ -101,7 +104,7 @@ public sealed partial class VoiceSetup : Window
         Hint.Text = "準備中です。";
         var request = new Request(job, mic.Id, null, true, job == Job.Test ? _profile?.Sample : null,
             80, 1, 1, true, () => (1, 1, true),
-            Separation: DesktopSettings.ReadSeparation(), Compare: false);
+            Separation: _separation, Compare: false);
         void Show(Update info) => Dispatcher.UIThread.Post(() =>
         {
             if (_running != cts || cts.IsCancellationRequested) return;

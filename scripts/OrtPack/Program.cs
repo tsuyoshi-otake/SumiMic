@@ -4,15 +4,18 @@ using Microsoft.ML.OnnxRuntime;
 // layouts. Use the exact same ORT version as the shipped runtime.
 if (args.Length < 2) throw new ArgumentException("Expected output folder and ONNX files");
 Directory.CreateDirectory(args[0]);
-bool verifyMulti = args[1] == "--multi-reference";
-foreach (string file in args.Skip(verifyMulti ? 3 : 1))
+bool verifyVoice = args[1] == "--voice-references";
+foreach (string file in args.Skip(verifyVoice ? 3 : 1))
     Pack(file, Path.Combine(args[0], Path.ChangeExtension(Path.GetFileName(file), ".ort")));
-if (verifyMulti)
+if (verifyVoice)
 {
-    string baseline = Path.Combine(args[0], "reference.ort");
-    Pack(args[2], baseline);
-    MultiParity.Check(baseline, Path.Combine(args[0], "multi_chunk_int8.ort"));
-    File.Delete(baseline);
+    foreach (string name in new[] { "chunk_int8", "multi_chunk_int8" })
+    {
+        string baseline = Path.Combine(args[0], "reference.ort");
+        Pack(Path.Combine(args[2], name + ".onnx"), baseline);
+        VoiceParity.Check(baseline, Path.Combine(args[0], name + ".ort"), memoryPattern: name == "chunk_int8");
+        File.Delete(baseline);
+    }
 }
 
 static void Pack(string file, string packed)

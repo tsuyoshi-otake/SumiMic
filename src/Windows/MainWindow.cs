@@ -73,9 +73,18 @@ public sealed partial class MainWindow : Window
         };
         NoiseMode.Click += (_, _) => Modes(!_noise, _voice);
         VoiceMode.Click += (_, _) => Modes(_noise, !_voice);
+        foreach (var mode in Enum.GetValues<VoiceSeparation>())
+        {
+            var item = (ComboBoxItem)Separation.Items[(int)mode]!;
+            var (name, description) = ModelGuide.Voice(mode);
+            ToolTip.SetTip(item, $"{name}　{description}");
+            Avalonia.Automation.AutomationProperties.SetHelpText(item, description);
+        }
         Separation.SelectedIndex = (int)DesktopSettings.ReadSeparation();
+        ShowModelDetails();
         Separation.SelectionChanged += (_, _) =>
         {
+            ShowModelDetails();
             SettingsChanged();
             if (_loading || (_resuming && !_sending)) return;
             try { DesktopSettings.WriteSeparation(SelectedSeparation); }
@@ -139,6 +148,21 @@ public sealed partial class MainWindow : Window
         _ => VoiceSeparation.Standard
     };
 
+    private void ShowModelDetails()
+    {
+        FilterOptions.Spacing = _voice && _noise ? 6 : 10;
+        ModelDetails.IsVisible = _voice || _noise;
+        VoiceGuide.IsVisible = _voice;
+        NoiseGuide.IsVisible = _noise;
+        var (name, description) = ModelGuide.Voice(SelectedSeparation);
+        VoiceModel.Text = name;
+        VoiceDescription.Text = description;
+        Avalonia.Automation.AutomationProperties.SetHelpText(Separation, $"{name}　{description}");
+        NoiseDescription.Text = _voice
+            ? "声を抽出した後に、打鍵音や空調音を抑えます。"
+            : "打鍵音や空調音を抑えます。人の声は区別しません。";
+    }
+
     private void Levels()
     {
         Volatile.Write(ref _strength, (float)Strength.Value / 100);
@@ -200,6 +224,7 @@ public sealed partial class MainWindow : Window
         Bypass.Content = raw ? "フィルターを戻す" : "フィルターをオフ";
         RawHint.IsVisible = raw;
         LevelOptions.IsVisible = !raw;
+        ShowModelDetails();
         SettingsChanged();
     }
 

@@ -4,7 +4,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 
 // Compare the actual serialized files. Algebraic equivalence alone does not
 // guarantee that ORT will perform floating-point reductions in the same order.
-static class MultiParity
+static class VoiceParity
 {
     private static InferenceSession Open(string path, bool memoryPattern)
     {
@@ -18,10 +18,10 @@ static class MultiParity
         return new InferenceSession(path, options);
     }
 
-    public static void Check(string baseline, string optimized)
+    public static void Check(string baseline, string optimized, bool memoryPattern)
     {
         using var before = Open(baseline, true);
-        using var after = Open(optimized, false);
+        using var after = Open(optimized, memoryPattern);
         using var run = new RunOptions();
         var random = new Random(179);
         OrtValue Sample(params long[] shape)
@@ -55,12 +55,12 @@ static class MultiParity
                     var b = actual[j].GetTensorDataAsSpan<float>();
                     if (!MemoryMarshal.AsBytes(a).SequenceEqual(MemoryMarshal.AsBytes(b)) ||
                         b.ContainsAnyExceptInRange(float.MinValue, float.MaxValue))
-                        throw new InvalidDataException($"Multi-talker mismatch at {ms} ms, block {i}, {outputs[j]}");
+                        throw new InvalidDataException($"{Path.GetFileName(optimized)} mismatch at {ms} ms, block {i}, {outputs[j]}");
                 }
                 actual[1].GetTensorDataAsSpan<float>().CopyTo(h.GetTensorMutableDataAsSpan<float>());
                 actual[2].GetTensorDataAsSpan<float>().CopyTo(c.GetTensorMutableDataAsSpan<float>());
             }
         }
-        Console.WriteLine("Multi-talker frames and recurrent states bit-identical at 40/80/160 ms");
+        Console.WriteLine($"{Path.GetFileName(optimized)} frames and recurrent states bit-identical at 40/80/160 ms");
     }
 }

@@ -9,7 +9,7 @@ import shutil
 import urllib.request
 from zipfile import ZipFile, ZIP_DEFLATED
 from xml.etree import ElementTree
-from optimize_multi import time_major
+from optimize_voice import time_major
 from models import MODELS, ROOT, digest, prepare, verify
 
 os.chdir(ROOT)
@@ -93,13 +93,14 @@ def main():
             "-p:UsedAvaloniaProducts=", "-p:DebugType=None", "-o", out)
         for filename in MODELS:
             verify(out / "models" / filename)
-        source = out / "models" / "multi_chunk_int8.onnx"
-        optimized = Path(temp) / source.name
-        time_major(source, optimized)
+        originals = out / "models"
+        chunks = ("chunk_int8.onnx", "multi_chunk_int8.onnx")
+        for name in chunks:
+            time_major(originals / name, Path(temp) / name)
         packed = Path(temp) / "packed"
         run("dotnet", "run", "--project", "scripts/OrtPack", "-c", "Release", "--",
-            packed, "--multi-reference", source,
-            *(optimized if name == source.name else out / "models" / name for name in MODELS))
+            packed, "--voice-references", originals,
+            *((Path(temp) if name in chunks else originals) / name for name in MODELS))
         for filename in ("SumiMic.exe", "sumidsp.dll", "onnxruntime.dll", "libSkiaSharp.dll",
                          "libHarfBuzzSharp.dll", "av_libglesv2.dll"):
             with (out / filename).open("rb") as f:
