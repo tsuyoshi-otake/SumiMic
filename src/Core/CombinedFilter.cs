@@ -8,20 +8,31 @@ public sealed class CombinedFilter : IFilter, IStreamReset, IIdleFilter
     private readonly VoxLock _voice;
     private readonly float[] _stage;
     public int BlockSamples => _voice.BlockSamples;
-    public VoiceEngine Engine => _voice.Engine;
+    public VoiceEngine Engine => CombinedEngine(_voice.Engine, _noise.Engine);
+
+    internal static VoiceEngine CombinedEngine(VoiceEngine voice, VoiceEngine noise) => (voice, noise) switch
+    {
+        (VoiceEngine.DirectML, VoiceEngine.DirectML) => VoiceEngine.DirectML,
+        (VoiceEngine.DirectML, _) => VoiceEngine.VoiceGpuOnly,
+        (_, VoiceEngine.DirectML) => VoiceEngine.NoiseGpuOnly,
+        (VoiceEngine.CpuOverBudget, _) or (_, VoiceEngine.CpuOverBudget) => VoiceEngine.CpuOverBudget,
+        (VoiceEngine.CpuFallback, _) or (_, VoiceEngine.CpuFallback) => VoiceEngine.CpuFallback,
+        _ => VoiceEngine.Cpu
+    };
     public float CorrectionDb => _noise.CorrectionDb;
 
     public CombinedFilter(string folder, float[] sample, int milliseconds, DspMode mode,
-        VoiceSeparation separation = VoiceSeparation.Standard)
-        : this(folder, new VoxLock(folder, sample, milliseconds, mode: mode, separation: separation), mode) { }
+        VoiceSeparation separation = VoiceSeparation.Standard, bool useGpu = false, int gpuDevice = 0)
+        : this(folder, new VoxLock(folder, sample, milliseconds, mode: mode, separation: separation,
+            useGpu: useGpu, gpuDevice: gpuDevice), mode, useGpu ? () => gpuDevice : null) { }
 
-    internal CombinedFilter(string folder, VoxLock voice, DspMode mode)
+    internal CombinedFilter(string folder, VoxLock voice, DspMode mode, Func<int>? adapter = null)
     {
         _voice = voice;
         try
         {
             _stage = new float[BlockSamples];
-            _noise = new DpdfNet(folder, mode);
+            _noise = new DpdfNet(folder, mode, adapter);
         }
         catch { _voice.Dispose(); throw; }
     }

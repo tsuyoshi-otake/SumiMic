@@ -1,10 +1,28 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="SumiMic.MainWindow" Width="668" Height="900"
+        x:Class="SumiMic.MainWindow" Width="992" Height="712"
         MinHeight="480" MinWidth="535" Title="SumiMic"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource Canvas}"
         Foreground="{DynamicResource Ink}" FontSize="14" Icon="/App.ico">
   <Window.Styles>
+    <Style Selector="Grid#Header"><Setter Property="Margin" Value="22,14,22,12"/></Style>
+    <Style Selector="Grid#ActionBar"><Setter Property="Margin" Value="22,10,22,14"/></Style>
+    <Style Selector="Border#Meters"><Setter Property="Padding" Value="18,15"/></Style>
+    <Style Selector="StackPanel.tight"><Setter Property="Spacing" Value="12"/></Style>
+
+    <Style Selector="ProgressBar"><Setter Property="MinWidth" Value="0"/></Style>
+    <Style Selector="Grid.short Border.card"><Setter Property="Padding" Value="16,9"/></Style>
+    <Style Selector="Grid.short StackPanel.tight"><Setter Property="Spacing" Value="7"/></Style>
+    <Style Selector="Grid.short Grid#Header"><Setter Property="Margin" Value="22,8,22,7"/></Style>
+    <Style Selector="Grid.short Grid#ActionBar"><Setter Property="Margin" Value="22,6,22,8"/></Style>
+    <Style Selector="Grid.short Border#Meters"><Setter Property="Padding" Value="16,9"/></Style>
+    <Style Selector="Grid.low StackPanel.tight"><Setter Property="Spacing" Value="5"/></Style>
+    <Style Selector="Grid.low ComboBox"><Setter Property="Height" Value="34"/></Style>
+    <Style Selector="Grid.low Button.mode"><Setter Property="Height" Value="64"/></Style>
+    <Style Selector="Grid.low Border.card"><Setter Property="Padding" Value="16,8"/></Style>
+    <Style Selector="Grid.low TextBlock#MicLabel"><Setter Property="IsVisible" Value="False"/></Style>
+    <Style Selector="Grid.low TextBlock#ConnectionLabel"><Setter Property="Text" Value="{DynamicResource Ui.Mic}"/></Style>
+    <Style Selector="TextBlock#ConnectionLabel"><Setter Property="Text" Value="{DynamicResource Ui.Audio}"/></Style>
     <Style Selector="Ellipse#Dot"><Setter Property="Fill" Value="{DynamicResource MeterIdle}"/></Style>
     <Style Selector="Ellipse#Dot.busy"><Setter Property="Fill" Value="#F1C567"/></Style>
     <Style Selector="Ellipse#Dot.live"><Setter Property="Fill" Value="{DynamicResource MeterLive}"/></Style>
@@ -12,151 +30,174 @@
     <Style Selector="TextBlock#Message"><Setter Property="Foreground" Value="{DynamicResource MeterMessage}"/></Style>
     <Style Selector="TextBlock#Message.error"><Setter Property="Foreground" Value="#FFB8AD"/></Style>
   </Window.Styles>
-  <Grid RowDefinitions="Auto,*,Auto">
-    <StackPanel Margin="22,15,22,12" Spacing="8">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+  <Grid x:Name="LayoutRoot" RowDefinitions="Auto,*,Auto">
+    <Grid x:Name="Header" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
+      <StackPanel Orientation="Horizontal" Spacing="10">
         <Image Source="/Logo.png" Width="36" Height="36" RenderOptions.BitmapInterpolationMode="HighQuality"/>
-        <TextBlock Grid.Column="1" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" Text="SumiMic"/>
-        <ComboBox x:Name="SimdPicker" Grid.Column="2" MinWidth="158" Height="34" FontSize="12" AutomationProperties.Name="{DynamicResource Ui.DspSet}"
-                  ToolTip.Tip="{DynamicResource Ui.DspTip}"/>
-        <Button x:Name="UpdateNow" Grid.Column="3" Content="{DynamicResource Ui.Update}" FontSize="13" Padding="10,4"/>
-        <Button x:Name="Preferences" Grid.Column="4" Content="{DynamicResource Ui.Settings}" FontSize="13"/>
-      </Grid>
-      <Border x:Name="NoticeBox" IsVisible="False" Padding="12,8" CornerRadius="8" Background="{DynamicResource InfoBg}">
+        <TextBlock x:Name="Brand" FontSize="22" LineHeight="32" MinWidth="98" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" Text="SumiMic"/>
+      </StackPanel>
+      <Border Grid.Column="1" x:Name="NoticeBox" IsVisible="False" VerticalAlignment="Center"
+              Margin="4,2" Padding="12,7" CornerRadius="8" Background="{DynamicResource InfoBg}">
         <TextBlock x:Name="Notice" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource InfoInk}"/>
       </Border>
-    </StackPanel>
-    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-      <StackPanel Margin="22,0,22,6" Spacing="12">
-        <Border Background="{DynamicResource MeterCard}" CornerRadius="14" Padding="18,15">
-          <StackPanel Spacing="11">
+      <ComboBox x:Name="SimdPicker" Grid.Column="2" MinWidth="158" Height="34" FontSize="12" AutomationProperties.Name="{DynamicResource Ui.DspSet}"
+                ToolTip.Tip="{DynamicResource Ui.DspTip}"/>
+      <Button x:Name="UpdateNow" Grid.Column="3" Content="{DynamicResource Ui.Update}" FontSize="13" Padding="10,4"/>
+      <Button x:Name="Preferences" Grid.Column="4" Content="{DynamicResource Ui.Settings}" FontSize="13"/>
+    </Grid>
+    <ScrollViewer x:Name="MainScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="22,0,22,4" Classes="tight">
+        <Border x:Name="Meters" Background="{DynamicResource MeterCard}" CornerRadius="14">
+          <StackPanel Classes="tight">
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Ellipse x:Name="Dot" Width="9" Height="9"/>
               <TextBlock TextWrapping="Wrap" x:Name="StateLabel" Grid.Column="1" Margin="9,0,0,0" Foreground="White" FontWeight="SemiBold" FontSize="16" Text="{DynamicResource Ui.Idle}"/>
               <TextBlock x:Name="Timing" Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource MeterDetail}" FontSize="12" Text="{DynamicResource Ui.Mono}"/>
             </Grid>
-            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,83" ColumnSpacing="10" RowSpacing="7">
-              <TextBlock Foreground="{DynamicResource MeterLabel}" FontSize="12" Text="{DynamicResource Ui.Mic}"/>
+            <Grid ColumnDefinitions="Auto,*,65,22,Auto,*,65" ColumnSpacing="10">
+              <TextBlock Foreground="{DynamicResource MeterLabel}" FontSize="13" Text="{DynamicResource Ui.Mic}"/>
               <ProgressBar Grid.Column="1" VerticalAlignment="Center" x:Name="InLevel" Foreground="{DynamicResource MeterInput}"/>
               <TextBlock Grid.Column="2" Foreground="White" FontSize="12" HorizontalAlignment="Right" x:Name="InDb" Text="−∞ dB"/>
-              <TextBlock Grid.Row="1" Foreground="{DynamicResource MeterLabel}" FontSize="12" Text="{DynamicResource Ui.Output}"/>
-              <ProgressBar Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" x:Name="OutLevel" Foreground="{DynamicResource MeterOutput}"/>
-              <TextBlock Grid.Row="1" Grid.Column="2" Foreground="White" FontSize="12" HorizontalAlignment="Right" x:Name="OutDb" Text="−∞ dB"/>
+              <TextBlock Grid.Column="4" Foreground="{DynamicResource MeterLabel}" FontSize="13" Text="{DynamicResource Ui.Output}"/>
+              <ProgressBar Grid.Column="5" VerticalAlignment="Center" x:Name="OutLevel" Foreground="{DynamicResource MeterOutput}"/>
+              <TextBlock Grid.Column="6" Foreground="White" FontSize="12" HorizontalAlignment="Right" x:Name="OutDb" Text="−∞ dB"/>
             </Grid>
             <TextBlock x:Name="Message" TextWrapping="Wrap" FontSize="13" Text="{DynamicResource Ui.CheckingRoute}"/>
           </StackPanel>
         </Border>
-        <Border Classes="card">
-          <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="87,*" RowSpacing="9">
-            <TextBlock Classes="heading" Grid.ColumnSpan="2" VerticalAlignment="Center" Text="{DynamicResource Ui.Audio}"/>
-            <Button x:Name="Refresh" Grid.Column="1" Classes="link" HorizontalAlignment="Right" Content="{DynamicResource Ui.Rescan}"/>
-            <TextBlock Grid.Row="1" Text="{DynamicResource Ui.Mic}" VerticalAlignment="Center"/>
-            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="Input" PlaceholderText="{DynamicResource Ui.NoMic}" AutomationProperties.Name="{DynamicResource Ui.InputMic}"/>
-            <TextBlock Grid.Row="2" Text="{DynamicResource Ui.Destination}" VerticalAlignment="Center"/>
-            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="Cable" PlaceholderText="{DynamicResource Ui.PickOutput}" AutomationProperties.Name="{DynamicResource Ui.VirtualOutput}"/>
-            <Grid Grid.Row="3" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto">
-              <TextBlock VerticalAlignment="Center" Classes="muted" x:Name="DiscordHint" TextWrapping="Wrap" Text="{DynamicResource Ui.ChatDefault}"/>
-              <Button Grid.Column="1" Classes="link" x:Name="Setup" Content="{DynamicResource Ui.Guide}"/>
-            </Grid>
-          </Grid>
-        </Border>
-        <Border Classes="card" Padding="18,12">
-          <StackPanel x:Name="FilterOptions" Spacing="10">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-              <TextBlock x:Name="FilterTitle" Classes="heading" VerticalAlignment="Center" Text="{DynamicResource Ui.Filters}"/>
-              <CheckBox x:Name="UseGpu" Grid.Column="1" Content="{DynamicResource Ui.Gpu}" FontSize="13" MinHeight="30"
-                        AutomationProperties.Name="{DynamicResource Ui.GpuVoice}"
-                        ToolTip.Tip="{DynamicResource Ui.GpuTip}"/>
-              <Button x:Name="Bypass" Grid.Column="2" FontSize="13" Padding="12,5" Content="{DynamicResource Ui.Bypass}"
-                      ToolTip.Tip="{DynamicResource Ui.BypassTip}"/>
-            </Grid>
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-              <Button x:Name="NoiseMode" Classes="mode" AutomationProperties.Name="{DynamicResource Ui.NoiseA11y}">
-                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="5">
-                  <TextBlock Text="{DynamicResource Ui.Noise}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
-                  <PathIcon Grid.Column="1" x:Name="NoiseTick" IsVisible="False" Foreground="{DynamicResource AccentMark}" Data="M2 11 L5 8 L10 13 L20 3 L23 6 L10 19 Z" Width="15" Height="13"/>
-                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" TextWrapping="Wrap" FontWeight="Normal" Text="{DynamicResource Ui.NoiseCaption}"/>
+        <Grid x:Name="ControlGrid" ColumnDefinitions="368,*" RowDefinitions="Auto,Auto" ColumnSpacing="14">
+          <StackPanel Classes="tight">
+            <Border Classes="card">
+              <StackPanel Classes="tight">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock x:Name="ConnectionLabel" Classes="heading" VerticalAlignment="Center"/>
+                  <Button x:Name="Refresh" Grid.Column="1" Classes="link" Content="{DynamicResource Ui.Rescan}"/>
                 </Grid>
-              </Button>
-              <Button Grid.Column="1" x:Name="VoiceMode" Classes="mode chosen" AutomationProperties.Name="{DynamicResource Ui.VoiceA11y}">
-                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="5">
-                  <TextBlock Text="{DynamicResource Ui.Voice}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
-                  <PathIcon Grid.Column="1" x:Name="VoiceTick" Foreground="{DynamicResource AccentMark}" Data="M2 11 L5 8 L10 13 L20 3 L23 6 L10 19 Z" Width="15" Height="13"/>
-                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" TextWrapping="Wrap" FontWeight="Normal" Text="{DynamicResource Ui.VoiceCaption}"/>
+                <StackPanel Spacing="6">
+                  <TextBlock x:Name="MicLabel" Classes="muted" Text="{DynamicResource Ui.Mic}"/>
+                  <ComboBox x:Name="Input" PlaceholderText="{DynamicResource Ui.NoMic}" AutomationProperties.Name="{DynamicResource Ui.InputMic}"/>
+                </StackPanel>
+                <StackPanel Spacing="6">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="muted" VerticalAlignment="Center" Text="{DynamicResource Ui.Destination}"/>
+                    <Button Grid.Column="1" Classes="link" x:Name="Setup" Content="{DynamicResource Ui.Guide}"/>
+                  </Grid>
+                  <ComboBox x:Name="Cable" PlaceholderText="{DynamicResource Ui.PickOutput}" AutomationProperties.Name="{DynamicResource Ui.VirtualOutput}"/>
+                </StackPanel>
+                <TextBlock Classes="muted" x:Name="DiscordHint" TextWrapping="Wrap" Text="{DynamicResource Ui.ChatDefault}"/>
+              </StackPanel>
+            </Border>
+            <Border Classes="card">
+              <StackPanel Classes="tight">
+                <Grid x:Name="GainRow" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="8">
+                  <TextBlock Classes="heading" VerticalAlignment="Center" Text="{DynamicResource Ui.Volume}"/>
+                  <TextBlock Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" x:Name="GainValue" Text="100%"/>
+                  <Slider x:Name="Gain" Grid.Row="1" Grid.ColumnSpan="3" MinWidth="0" Value="100" Minimum="0" Maximum="150" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource Ui.Volume}"/>
                 </Grid>
-              </Button>
-            </Grid>
-            <Button x:Name="SaveHiddenVoice" IsVisible="False" Classes="link" Content="{DynamicResource Ui.SaveTemporary}"/>
-            <Grid x:Name="NoiseOptions" IsVisible="False" ColumnDefinitions="92,*,62">
-              <TextBlock VerticalAlignment="Center" Text="{DynamicResource Ui.Strength}"/>
-              <Slider x:Name="Strength" Grid.Column="1" Value="100" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource Ui.Strength}"/>
-              <TextBlock Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" x:Name="StrengthValue" Text="100%"/>
-            </Grid>
-            <StackPanel x:Name="VoiceOptions" Spacing="6">
-              <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
-                <TextBlock TextWrapping="Wrap" Margin="0,0,6,0" x:Name="VoiceText" Classes="muted" VerticalAlignment="Center"/>
-                <Button Grid.Column="1" x:Name="Enroll" FontSize="13" Content="{DynamicResource Ui.Enroll}"/>
-                <Button Grid.Column="2" Classes="link" x:Name="SaveVoice" Content="{DynamicResource Ui.SaveLocal}" ToolTip.Tip="{DynamicResource Ui.SaveTip}"/>
-                <Button Grid.Column="3" Classes="link" x:Name="Forget" Content="{DynamicResource Ui.Delete}"/>
-              </Grid>
-              <Grid ColumnDefinitions="92,*,Auto">
-                <TextBlock VerticalAlignment="Center" Text="{DynamicResource Ui.Block}"/>
-                <ComboBox x:Name="Block" Grid.Column="1" SelectedIndex="0" AutomationProperties.Name="{DynamicResource Ui.BlockA11y}">
-                  <ComboBoxItem Content="{DynamicResource Ui.StandardMs}"/>
-                  <ComboBoxItem Content="{DynamicResource Ui.LowMs}"/>
-                  <ComboBoxItem Content="{DynamicResource Ui.EcoMs}" ToolTip.Tip="{DynamicResource Ui.LatencyTip}"/>
-                </ComboBox>
-                <ComboBox x:Name="Separation" Grid.Column="2" Margin="10,0,0,0" Width="190"
-                          AutomationProperties.Name="{DynamicResource Ui.Overlap}">
-                  <ComboBoxItem Content="{DynamicResource Ui.NoOverlap}"/>
-                  <ComboBoxItem Content="{DynamicResource Ui.Legacy}"/>
-                  <ComboBoxItem Content="{DynamicResource Ui.Multi}"/>
-                </ComboBox>
-              </Grid>
-            </StackPanel>
-            <Border x:Name="ModelDetails" BorderBrush="{DynamicResource BorderLine}" BorderThickness="2,0,0,0" Padding="10,0,0,0">
-              <StackPanel Spacing="4" Grid.IsSharedSizeScope="True">
-                <Grid x:Name="VoiceGuide" ColumnSpacing="12">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" SharedSizeGroup="ModelName"/>
-                    <ColumnDefinition Width="*"/>
-                  </Grid.ColumnDefinitions>
-                  <TextBlock x:Name="VoiceModel" FontSize="13" FontWeight="SemiBold" LineHeight="20"/>
-                  <TextBlock x:Name="VoiceDescription" Grid.Column="1" FontSize="13" LineHeight="20"
-                             Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
-                </Grid>
-                <Grid x:Name="NoiseGuide" IsVisible="False" ColumnSpacing="12">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" SharedSizeGroup="ModelName"/>
-                    <ColumnDefinition Width="*"/>
-                  </Grid.ColumnDefinitions>
-                  <TextBlock Text="DPDFNet2" FontSize="13" FontWeight="SemiBold" LineHeight="20"/>
-                  <TextBlock x:Name="NoiseDescription" Grid.Column="1" FontSize="13" LineHeight="20"
-                             Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                <Grid x:Name="LevelOptions" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                  <CheckBox x:Name="AutoLevel" IsChecked="True" Content="{DynamicResource Ui.AutoLevel}" FontSize="14"
+                            ToolTip.Tip="{DynamicResource Ui.LevelTip}"/>
+                  <TextBlock x:Name="AutoValue" Grid.Column="1" Classes="muted" HorizontalAlignment="Right"
+                             TextWrapping="Wrap" VerticalAlignment="Center" Text="{DynamicResource Ui.Balance}"/>
                 </Grid>
               </StackPanel>
             </Border>
-            <TextBlock x:Name="RawHint" IsVisible="False" TextWrapping="Wrap" Foreground="{DynamicResource InfoInk}"
-                       Text="{DynamicResource Ui.RawHint}"/>
-            <Grid x:Name="LevelOptions" ColumnDefinitions="Auto,*" ColumnSpacing="8">
-              <CheckBox x:Name="AutoLevel" IsChecked="True" Content="{DynamicResource Ui.AutoLevel}" FontSize="14"
-                        ToolTip.Tip="{DynamicResource Ui.LevelTip}"/>
-              <TextBlock x:Name="AutoValue" Grid.Column="1" Classes="muted" HorizontalAlignment="Right"
-                         TextWrapping="Wrap" VerticalAlignment="Center" Text="{DynamicResource Ui.Balance}"/>
-            </Grid>
-            <Grid ColumnDefinitions="92,*,62">
-              <TextBlock VerticalAlignment="Center" Text="{DynamicResource Ui.Volume}"/>
-              <Slider x:Name="Gain" Value="100" Grid.Column="1" Minimum="0" Maximum="150" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource Ui.Volume}"/>
-              <TextBlock Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" x:Name="GainValue" Text="100%"/>
-            </Grid>
           </StackPanel>
-        </Border>
+          <Border x:Name="FilterCard" Grid.Column="1" Classes="card">
+            <StackPanel x:Name="FilterOptions" Spacing="12">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBlock x:Name="FilterTitle" Classes="heading" VerticalAlignment="Center" Text="{DynamicResource Ui.Filters}"/>
+                <Button x:Name="Bypass" Grid.Column="1" FontSize="13" Padding="12,5" Content="{DynamicResource Ui.Bypass}"
+                        ToolTip.Tip="{DynamicResource Ui.BypassTip}"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <Button x:Name="NoiseMode" Classes="mode" AutomationProperties.Name="{DynamicResource Ui.NoiseA11y}">
+                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="5">
+                    <TextBlock Text="{DynamicResource Ui.Noise}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
+                    <PathIcon Grid.Column="1" x:Name="NoiseTick" IsVisible="False" Foreground="{DynamicResource AccentMark}" Data="M2 11 L5 8 L10 13 L20 3 L23 6 L10 19 Z" Width="15" Height="13"/>
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" TextWrapping="Wrap" FontWeight="Normal" Text="{DynamicResource Ui.NoiseCaption}"/>
+                  </Grid>
+                </Button>
+                <Button Grid.Column="1" x:Name="VoiceMode" Classes="mode chosen" AutomationProperties.Name="{DynamicResource Ui.VoiceA11y}">
+                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="5">
+                    <TextBlock Text="{DynamicResource Ui.Voice}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
+                    <PathIcon Grid.Column="1" x:Name="VoiceTick" Foreground="{DynamicResource AccentMark}" Data="M2 11 L5 8 L10 13 L20 3 L23 6 L10 19 Z" Width="15" Height="13"/>
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="muted" TextWrapping="Wrap" FontWeight="Normal" Text="{DynamicResource Ui.VoiceCaption}"/>
+                  </Grid>
+                </Button>
+              </Grid>
+              <Grid x:Name="GpuRow" ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                <CheckBox x:Name="UseGpu" Content="{DynamicResource Ui.Gpu}" FontSize="14" VerticalAlignment="Center"
+                          AutomationProperties.Name="{DynamicResource Ui.GpuFilters}" ToolTip.Tip="{DynamicResource Ui.GpuTip}"/>
+                <ComboBox x:Name="GpuPicker" Grid.Column="1" AutomationProperties.Name="{DynamicResource Ui.GpuAdapter}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </Grid>
+              <Button x:Name="SaveHiddenVoice" IsVisible="False" Classes="link" Content="{DynamicResource Ui.SaveTemporary}"/>
+              <Grid x:Name="NoiseOptions" IsVisible="False" ColumnDefinitions="92,*,62">
+                <TextBlock VerticalAlignment="Center" Text="{DynamicResource Ui.Strength}"/>
+                <Slider x:Name="Strength" Grid.Column="1" Value="100" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource Ui.Strength}"/>
+                <TextBlock Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" x:Name="StrengthValue" Text="100%"/>
+              </Grid>
+              <StackPanel x:Name="VoiceOptions" Spacing="6">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+                  <TextBlock TextWrapping="Wrap" Margin="0,0,6,0" x:Name="VoiceText" Classes="muted" VerticalAlignment="Center"/>
+                  <Button Grid.Column="1" x:Name="Enroll" FontSize="13" Content="{DynamicResource Ui.Enroll}"/>
+                  <Button Grid.Column="2" Classes="link" x:Name="SaveVoice" Content="{DynamicResource Ui.SaveLocal}" ToolTip.Tip="{DynamicResource Ui.SaveTip}"/>
+                  <Button Grid.Column="3" Classes="link" x:Name="Forget" Content="{DynamicResource Ui.Delete}"/>
+                </Grid>
+                <Grid ColumnDefinitions="92,*,Auto">
+                  <TextBlock VerticalAlignment="Center" Text="{DynamicResource Ui.Block}"/>
+                  <ComboBox x:Name="Block" Grid.Column="1" SelectedIndex="0" AutomationProperties.Name="{DynamicResource Ui.BlockA11y}">
+                    <ComboBoxItem Content="{DynamicResource Ui.StandardMs}"/>
+                    <ComboBoxItem Content="{DynamicResource Ui.LowMs}"/>
+                    <ComboBoxItem Content="{DynamicResource Ui.EcoMs}" ToolTip.Tip="{DynamicResource Ui.LatencyTip}"/>
+                  </ComboBox>
+                  <ComboBox x:Name="Separation" Grid.Column="2" Margin="10,0,0,0" Width="190"
+                            AutomationProperties.Name="{DynamicResource Ui.Overlap}">
+                    <ComboBoxItem Content="{DynamicResource Ui.NoOverlap}"/>
+                    <ComboBoxItem Content="{DynamicResource Ui.Legacy}"/>
+                    <ComboBoxItem Content="{DynamicResource Ui.Multi}"/>
+                  </ComboBox>
+                </Grid>
+              </StackPanel>
+              <Border x:Name="ModelDetails" BorderBrush="{DynamicResource BorderLine}" BorderThickness="2,0,0,0" Padding="10,0,0,0">
+                <StackPanel Spacing="4" Grid.IsSharedSizeScope="True">
+                  <Grid x:Name="VoiceGuide" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ModelName"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="VoiceModel" FontSize="13" FontWeight="SemiBold" LineHeight="20"/>
+                    <TextBlock x:Name="VoiceDescription" Grid.Column="1" FontSize="13" LineHeight="20"
+                               Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                  </Grid>
+                  <Grid x:Name="NoiseGuide" IsVisible="False" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ModelName"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="DPDFNet2" FontSize="13" FontWeight="SemiBold" LineHeight="20"/>
+                    <TextBlock x:Name="NoiseDescription" Grid.Column="1" FontSize="13" LineHeight="20"
+                               Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+              <TextBlock x:Name="RawHint" IsVisible="False" TextWrapping="Wrap" Foreground="{DynamicResource InfoInk}"
+                         Text="{DynamicResource Ui.RawHint}"/>
+            </StackPanel>
+          </Border>
+        </Grid>
       </StackPanel>
     </ScrollViewer>
-    <Grid Grid.Row="2" Margin="22,10,22,14" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+    <Grid x:Name="ActionBar" Grid.Row="2" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*" ColumnSpacing="12">
       <Button x:Name="Preview" Height="48" Padding="19,0" Content="{DynamicResource Ui.Preview}"/>
       <Button Grid.Column="1" x:Name="Start" Classes="primary" HorizontalAlignment="Stretch" Height="48" Content="{DynamicResource Ui.MicOn}"/>
-      <TextBlock Grid.Row="1" Grid.ColumnSpan="2" x:Name="ResumeHint" Classes="muted" Margin="0,9,0,0"
+      <TextBlock Grid.Row="1" Grid.ColumnSpan="2" x:Name="ResumeHint" Classes="muted" VerticalAlignment="Center" Margin="0,9,0,0"
                  HorizontalAlignment="Center" TextWrapping="Wrap" IsVisible="False"/>
     </Grid>
   </Grid>

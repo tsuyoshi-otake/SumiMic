@@ -5,7 +5,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace SumiMic.Core;
 
-public enum VoiceEngine { Cpu, DirectML, CpuFallback, CpuOverBudget }
+public enum VoiceEngine { Cpu, DirectML, CpuFallback, CpuOverBudget, VoiceGpuOnly, NoiseGpuOnly }
 
 public interface IFilter : IDisposable
 {
@@ -39,12 +39,18 @@ internal sealed class Network : IDisposable
     private InferenceSession? _session;
     private GpuSession? _device;
     private string? _gpuModel;
+    private Func<int>? _adapter;
     private int _budgetMs, _overruns;
     private volatile VoiceEngine _engine;
     internal VoiceEngine Engine => _engine;
 
-    internal void PreferGpu(string path, int blockMs)
+    internal void PreferGpu(string path, int blockMs, Func<int> adapter)
     {
+        // DPDFNet2 reads its state layout from the CPU package first. Do
+        // not retain a second inference session while DirectML is active.
+        _session?.Dispose();
+        _session = null;
+        _adapter = adapter;
         _gpuModel = path;
         _budgetMs = blockMs;
     }
@@ -139,7 +145,7 @@ internal sealed class Network : IDisposable
         if (_gpuModel == null) { binding.Open(Session); return; }
         try
         {
-            binding.Open(_device ??= new GpuSession(_gpuModel));
+            binding.Open(_device ??= new GpuSession(_gpuModel, _adapter!()));
             _engine = VoiceEngine.DirectML;
         }
         catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException
@@ -203,6 +209,7 @@ internal sealed class Network : IDisposable
 public sealed class DpdfNet : IFilter, IStreamReset, IIdleFilter
 {
     public int BlockSamples => 480;
+    public VoiceEngine Engine => _net.Engine;
     private readonly Network _net;
     private readonly Stft _stft;
     private readonly OutputLevel _level;
@@ -217,7 +224,10 @@ public sealed class DpdfNet : IFilter, IStreamReset, IIdleFilter
     private int _offset;
     private bool _first = true;
 
-    public DpdfNet(string folder, DspMode mode = DspMode.Auto)
+    public DpdfNet(string folder, DspMode mode = DspMode.Auto, bool useGpu = false, int gpuDevice = 0)
+        : this(folder, mode, useGpu ? () => gpuDevice : null) { }
+
+    internal DpdfNet(string folder, DspMode mode, Func<int>? adapter)
     {
         var dsp = Dsp.Get(mode);
         _level = new OutputLevel(dsp);
@@ -238,6 +248,7 @@ public sealed class DpdfNet : IFilter, IStreamReset, IIdleFilter
             var spec = _net.Bind(_spec, 1, 1, 481, 2);
             var enhanced = _net.Bind(_enhanced, 1, 1, 481, 2);
             var b = _stateB = _net.Zeros(state.Length);
+            if (adapter != null) _net.PreferGpu(Path.Combine(folder, "noise_gpu.onnx"), 10, adapter);
             _current = _firstBinding = _net.Prepare(Inputs, [spec, a], Outputs, [enhanced, b]);
             _next = _net.Prepare(Inputs, [spec, b], Outputs, [enhanced, a]);
         }

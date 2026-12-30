@@ -53,7 +53,7 @@ public sealed partial class MainWindow : Window
                 }
             }
             catch (Exception) { NotifyUser(Tr("LoadVoiceFailed")); }
-            await Scan(TakeResume(), initialize: true);
+            await Scan(TakeResume());
         };
         Refresh.Click += async (_, _) =>
         {
@@ -63,13 +63,8 @@ public sealed partial class MainWindow : Window
         Input.SelectionChanged += (_, _) => SettingsChanged();
         Cable.SelectionChanged += (_, _) => SettingsChanged();
         Block.SelectionChanged += (_, _) => SettingsChanged();
-        UseGpu.IsCheckedChanged += (_, _) =>
-        {
-            if (_loading) return;
-            SettingsChanged();
-            try { DesktopSettings.Write("UseGpu", UseGpu.IsChecked == true); }
-            catch (Exception) { NotifyUser(Tr("SaveGpuFailed")); }
-        };
+        BindGpu();
+        SizeChanged += (_, e) => ArrangePanels(e.NewSize);
         SimdPicker.SelectionChanged += (_, _) => SettingsChanged();
         Bypass.Click += (_, _) =>
         {
@@ -141,6 +136,40 @@ public sealed partial class MainWindow : Window
         Idle();
     }
 
+    private bool _stacked;
+
+    private void ArrangePanels(Size size)
+    {
+        LayoutRoot.Classes.Set("short", size.Height < 700);
+        SetFilterSpacing();
+        bool narrow = size.Width < 910;
+        bool low = !narrow && size.Height < 610;
+        if (LayoutRoot.Classes.Contains("low") != low)
+        {
+            LayoutRoot.Classes.Set("low", low);
+            GainRow.RowSpacing = low ? 0 : 8;
+            Grid.SetRow(Gain, low ? 0 : 1);
+            Grid.SetColumn(Gain, low ? 1 : 0);
+            Grid.SetColumnSpan(Gain, low ? 1 : 3);
+            ActionBar.ColumnDefinitions = new ColumnDefinitions(low ? "Auto,*,*" : "Auto,*");
+            Grid.SetColumn(Start, low ? 2 : 1);
+            Grid.SetRow(ResumeHint, low ? 0 : 1);
+            Grid.SetColumn(ResumeHint, low ? 1 : 0);
+            Grid.SetColumnSpan(ResumeHint, low ? 1 : 2);
+            ResumeHint.Margin = new Thickness(0, low ? 0 : 9, 0, 0);
+            ShowModelDetails();
+        }
+        if (_stacked == narrow) return;
+        _stacked = narrow;
+        ControlGrid.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "368,*");
+        Grid.SetColumn(FilterCard, narrow ? 0 : 1);
+        Grid.SetRow(FilterCard, narrow ? 1 : 0);
+        ControlGrid.RowSpacing = narrow ? 12 : 0;
+        Grid.SetColumn(NoticeBox, narrow ? 0 : 1);
+        Grid.SetColumnSpan(NoticeBox, narrow ? 5 : 1);
+        Grid.SetRow(NoticeBox, narrow ? 1 : 0);
+    }
+
     private VoiceSeparation SelectedSeparation => Separation.SelectedIndex switch
     {
         1 => VoiceSeparation.Focus,
@@ -166,11 +195,14 @@ public sealed partial class MainWindow : Window
         Bypass.Content = raw ? Tr("RestoreFilters") : Tr("Bypass");
     }
 
+    private void SetFilterSpacing() =>
+        FilterOptions.Spacing = LayoutRoot.Classes.Contains("short") ? 6 : _voice && _noise ? 9 : 12;
+
     private void ShowModelDetails()
     {
-        FilterOptions.Spacing = _voice && _noise ? 6 : 10;
-        ModelDetails.IsVisible = _voice || _noise;
-        UseGpu.IsVisible = _voice;
+        SetFilterSpacing();
+        ModelDetails.IsVisible = (_voice || _noise) && !LayoutRoot.Classes.Contains("low");
+        GpuRow.IsVisible = UseGpu.IsVisible = _voice || _noise;
         VoiceGuide.IsVisible = _voice;
         NoiseGuide.IsVisible = _noise;
         var (name, description) = ModelGuide.Voice(SelectedSeparation);
@@ -180,6 +212,8 @@ public sealed partial class MainWindow : Window
         NoiseDescription.Text = _voice
             ? Tr("NoiseAfter")
             : Tr("NoiseOnly");
+        ToolTip.SetTip(VoiceMode, $"{name}　{description}");
+        ToolTip.SetTip(NoiseMode, NoiseDescription.Text);
     }
 
     private void Levels()
@@ -251,17 +285,19 @@ public sealed partial class MainWindow : Window
         bool mic = Input.SelectedItem is Device;
         var route = Cable.SelectedItem as Device;
         bool setup = route == null || route.NeedsSetup;
-        bool ready = !_loading && _current == null;
+        bool ready = !_loading && !_loadingGpu && _current == null;
         bool needsVoice = mic && _voice && _sample == null;
         bool canSend = mic && !needsVoice;
         bool editable = ready || Streaming;
         UpdateNow.IsEnabled = editable && !_updating;
         Input.IsEnabled = editable && mic && !_refreshing;
         Cable.IsEnabled = editable && route != null && !_refreshing;
-        Refresh.IsEnabled = editable && !_refreshing;
+        Refresh.IsEnabled = editable && !_refreshing && !_loadingGpu;
         Setup.IsEnabled = editable;
         Bypass.IsEnabled = NoiseMode.IsEnabled = VoiceMode.IsEnabled = editable;
-        UseGpu.IsEnabled = editable && _voice;
+        UseGpu.IsEnabled = editable && (_voice || _noise) && !_loadingGpu && !_refreshing;
+        GpuPicker.IsVisible = UseGpu.IsChecked == true;
+        GpuPicker.IsEnabled = UseGpu.IsEnabled && _gpus.Enabled && (_gpus.Adapters.Length != 0 || _gpus.Preferred != null);
         SimdPicker.IsEnabled = Block.IsEnabled = Separation.IsEnabled = editable;
         NoiseOptions.IsEnabled = AutoLevel.IsEnabled = Gain.IsEnabled = editable;
         Enroll.IsEnabled = ready && mic;
@@ -277,7 +313,7 @@ public sealed partial class MainWindow : Window
         Enroll.Content = _sample == null ? Tr("Enroll") : Tr("ReEnroll");
         Preview.IsEnabled = ready && canSend;
         Preview.Content = _voice && SelectedSeparation != VoiceSeparation.Standard ? Tr("Compare") : Tr("Preview");
-        Start.IsEnabled = !_loading && _current?.IsCancellationRequested != true && (_current != null || setup || mic);
+        Start.IsEnabled = !_loading && (!_loadingGpu || _current != null) && _current?.IsCancellationRequested != true && (_current != null || setup || mic);
         Start.Classes.Set("stopping", _current != null);
         UpdateResumeHint();
         Start.Content = _current != null ? _job == Job.Stream ? Tr("MicOff") : Tr("Cancel")
@@ -337,7 +373,7 @@ public sealed partial class MainWindow : Window
         label.Text = db <= -60 ? "−∞ dB" : $"{db:F1} dB";
     }
 
-    private async Task Scan(StreamResume? resume = null, bool initialize = false)
+    private async Task Scan(StreamResume? resume = null)
     {
         if (_loading || _current != null) return;
         _loading = true;
@@ -349,7 +385,10 @@ public sealed partial class MainWindow : Window
         try
         {
             var list = Task.Run(_audio.List);
-            if (initialize) UseGpu.IsChecked = await Task.Run(() => _audio.PreferGpu);
+            var options = Task.Run(() => _audio.Gpus());
+            await Task.WhenAll(list, options);
+            if (_closed || _closing) return;
+            SetGpus(await options);
             var devices = await list;
             Input.ItemsSource = devices.Inputs;
             Cable.ItemsSource = devices.Outputs;

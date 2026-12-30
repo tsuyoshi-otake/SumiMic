@@ -42,26 +42,35 @@ internal static class DesktopSettings
         key.SetValue("VoiceSeparation", (int)value, RegistryValueKind.DWord);
     }
 
-    // Automatic detection is a default, not a saved preference. Explicit
-    // selections skip the probe, including a previous opt-out on capable PCs.
-    internal static bool ResolveGpu(object? stored, Func<bool> available) => stored switch
+    // Only explicit changes persist. A saved opt-out skips probing every GPU.
+    internal static GpuOptions ReadGpu(bool? enabled = null)
     {
-        0 => false,
-        1 => true,
-        _ => available()
-    };
-
-    internal static bool ReadGpu()
-    {
-        if (!OperatingSystem.IsWindows()) return false;
-        object? stored = null;
+        if (!OperatingSystem.IsWindows()) return new(false, null, []);
+        object? stored;
+        string? preferred;
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(Key);
             stored = key?.GetValue("UseGpu");
+            preferred = key?.GetValue("GpuAdapter") as string;
         }
-        catch (Exception) { return false; }
-        return ResolveGpu(stored, () => GpuSupport.IsAvailable);
+        catch (Exception) { return new(false, null, []); }
+        return ResolveGpu(enabled ?? (stored switch { 0 => false, 1 => true, _ => (bool?)null }),
+            preferred, GpuSupport.Scan);
+    }
+
+    internal static GpuOptions ResolveGpu(bool? enabled, string? preferred, Func<GpuAdapter[]> scan)
+    {
+        GpuAdapter[] adapters = enabled == false ? [] : scan();
+        return new(enabled ?? (adapters.Length != 0 || preferred != null), preferred, adapters);
+    }
+
+    internal static void WriteGpuAdapter(string? id)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var key = Registry.CurrentUser.CreateSubKey(Key);
+        if (id == null) key.DeleteValue("GpuAdapter", false);
+        else key.SetValue("GpuAdapter", id, RegistryValueKind.String);
     }
 
     internal static string? ReadLanguage()

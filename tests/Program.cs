@@ -21,9 +21,9 @@ static double Snr(ReadOnlySpan<float> reference, ReadOnlySpan<float> estimate)
 
 static float[] Read(string f) => MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(f)).ToArray();
 
-if (args is ["--gpu" or "--gpu-fallback", var gpuModels])
+if (args is ["--gpu" or "--gpu-fallback", var gpuModels, ..] && args.Length <= 3)
 {
-    GpuChecks.Run(gpuModels, args[0] == "--gpu-fallback");
+    GpuChecks.Run(gpuModels, args[0] == "--gpu-fallback", args.Length == 3 ? int.Parse(args[2]) : 0);
     return;
 }
 

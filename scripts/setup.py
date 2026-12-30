@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from zipfile import ZipFile
 
+from models import MODELS
 from build import BUILD, DIST, INSTALLER, INSTALLER_HASH, OUTPUT, ROOT, VERSION, WINDOWS, digest
 
 SETUP = f"SumiMic-{VERSION}-Setup-x64.exe"
@@ -67,6 +68,8 @@ def stage(archive, dest):
         raise ValueError("Unexpected USBip setup hash")
     if not (root / "SumiMic.exe").is_file() or not (root / "licenses" / "USBip-win2.txt").is_file():
         raise ValueError("Incomplete SumiMic payload")
+    if digest(root / "models/noise_gpu.onnx") != MODELS["dpdfnet2_48khz_hr.onnx"][1]:
+        raise ValueError("Unexpected DPDFNet2 GPU model")
     for part in ("gpu/sumigpu.dll", "gpu/onnxruntime.dll", "gpu/DirectML.dll", "models/voice_gpu.onnx",
                  "models/multi_voice_gpu.onnx", "licenses/DirectML-LICENSE.txt", "licenses/ORT-DirectML-LICENSE.txt"):
         if not (root / part).is_file():

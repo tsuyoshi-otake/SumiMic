@@ -106,6 +106,10 @@ def main():
         for name, target in zip(chunks, gpu_models, strict=True):
             time_major(originals / name, Path(temp) / name)
             export_voice(Path(temp) / name, target)
+        # DPDFNet2 already uses standard FP32 ONNX operators. The ORT file
+        # optimized for the CPU runtime cannot be used by the DirectML build.
+        gpu_models.append(packed / "noise_gpu.onnx")
+        shutil.copyfile(originals / "dpdfnet2_48khz_hr.onnx", gpu_models[-1])
         run("dotnet", "run", "--project", "scripts/OrtPack", "-c", "Release", "--",
             packed, "--voice-references", originals,
             *((Path(temp) if name in chunks else originals) / name for name in MODELS))

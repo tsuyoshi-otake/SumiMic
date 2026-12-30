@@ -4,14 +4,23 @@ using SumiMic.Core;
 // Run alongside the packaged gpu directory. No microphone or driver required.
 internal static class GpuChecks
 {
-    internal static void Run(string models, bool expectFallback)
+    internal static void Run(string models, bool expectFallback, int device)
     {
         float[] voice = Enumerable.Range(0, 48000).Select(i => .07f * MathF.Sin(.09f * i)).ToArray();
-        foreach (var mode in new[] { VoiceSeparation.Standard, VoiceSeparation.MultiTalker })
-        foreach (int ms in new[] { 80, 40, 160 })
+        Check("DPDFNet2", 10, gpu => new DpdfNet(models, useGpu: gpu, gpuDevice: device));
+        foreach (var mode in Enum.GetValues<VoiceSeparation>())
         {
-            using var filter = new VoxLock(models, voice, ms, separation: mode, useGpu: true);
-            using var cpu = expectFallback ? new VoxLock(models, voice, ms, separation: mode) : null;
+            foreach (int ms in new[] { 80, 40, 160 })
+                Check(mode.ToString(), ms, gpu => new VoxLock(models, voice, ms, separation: mode,
+                    useGpu: gpu, gpuDevice: device));
+            Check($"{mode} + DPDFNet2", 80, gpu => new CombinedFilter(models, voice, 80,
+                DspMode.Auto, mode, gpu, device));
+        }
+
+        void Check(string mode, int ms, Func<bool, IFilter> create)
+        {
+            using var filter = create(true);
+            using var cpu = expectFallback ? create(false) : null;
             var input = new float[filter.BlockSamples];
             var output = new float[input.Length];
             var reference = new float[input.Length];

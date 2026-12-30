@@ -55,6 +55,7 @@ public sealed partial class MainWindow
                 picker.SelectedIndex = -1;
                 picker.SelectedIndex = index;
             }
+            SetGpus(_gpus);
             var dsp = SimdPicker.SelectedIndex;
             SimdPicker.ItemsSource = SimdPicker.Items.Cast<DspChoice>().Select(x => new DspChoice(x.Mode)).ToArray();
             SimdPicker.SelectedIndex = dsp;

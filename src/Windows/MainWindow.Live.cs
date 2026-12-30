@@ -12,13 +12,14 @@ public sealed partial class MainWindow
     private Request CreateRequest(Job job)
     {
         bool connecting = job == Job.Connect;
+        bool gpu = (_voice || _noise) && job is (Job.Test or Job.Stream) && _gpus.Enabled;
         return new Request(job, connecting ? "" : ((Device)Input.SelectedItem!).Id,
             job is Job.Stream or Job.Connect ? (Cable.SelectedItem as Device)?.Id : null, !connecting && _voice, !connecting && _voice ? _sample : null,
             Block.SelectedIndex switch { 1 => 40, 2 => 160, _ => 80 }, _strength, _gain, _autoLevel,
             () => (Volatile.Read(ref _strength), Volatile.Read(ref _gain), Volatile.Read(ref _autoLevel)),
             (SimdPicker.SelectedItem as DspChoice)?.Mode ?? DspMode.Auto, ReduceNoise: _noise,
             Separation: _voice && job is (Job.Test or Job.Stream) ? SelectedSeparation : VoiceSeparation.Standard,
-            Live: _live, UseGpu: _voice && job is (Job.Test or Job.Stream) && UseGpu.IsChecked == true);
+            Live: _live, UseGpu: gpu, Adapter: gpu ? _gpus.Selected : null);
     }
 
     private void SettingsChanged()
@@ -53,6 +54,7 @@ public sealed partial class MainWindow
         try
         {
             var devices = await Task.Run(_audio.List);
+            var gpus = await Task.Run(() => _audio.Gpus(_gpus.Enabled));
             if (!Streaming || live != _live) return;
             var input = devices.Inputs.FirstOrDefault(d => d.Id == live.Current.InputId);
             var output = devices.Outputs.FirstOrDefault(d => d.Id == live.Current.OutputId && !d.NeedsSetup);
@@ -66,6 +68,10 @@ public sealed partial class MainWindow
             Cable.ItemsSource = devices.Outputs;
             Input.SelectedItem = input;
             Cable.SelectedItem = output;
+            var previous = _gpus.Selected;
+            SetGpus(gpus with { Preferred = _gpus.Preferred });
+            _selecting = false;
+            if (_gpus.Enabled && (_voice || _noise) && previous != _gpus.Selected) SettingsChanged();
             NotifyUser(Tr("Rescanned"));
         }
         catch (Exception ex) { NotifyUser(Explain(ex)); }

@@ -53,7 +53,10 @@ static int accelerated(const Device *d) {
 EXPORT size_t sg_size(void) { return sizeof(Device); }
 
 // The caller zero-initializes the device and calls sg_close even on error.
-EXPORT int sg_open(Device *d, const OrtApiBase *base, AppendDml append, const ORTCHAR_T *path) {
+// Version the export so an older bridge cannot silently use device zero.
+EXPORT int sg_open_device(Device *d, const OrtApiBase *base, AppendDml append,
+                          const ORTCHAR_T *path, int adapter) {
+    if (adapter < 0) return 0;
     const OrtApi *a = d->api = base->GetApi(ORT_API_VERSION);
     OrtSessionOptions *opts = NULL;
     if (!a || !append || !ok(a, a->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "SumiMic", &d->env)) ||
@@ -63,7 +66,7 @@ EXPORT int sg_open(Device *d, const OrtApiBase *base, AppendDml append, const OR
         ok(a, a->DisableMemPattern(opts)) &&
         ok(a, a->SetSessionExecutionMode(opts, ORT_SEQUENTIAL)) &&
         ok(a, a->AddSessionConfigEntry(opts, "session.record_ep_graph_assignment_info", "1")) &&
-        ok(a, append(opts, 0)) &&
+        ok(a, append(opts, adapter)) &&
         ok(a, a->CreateSession(d->env, path, opts, &d->session)) &&
         accelerated(d) &&
         ok(a, a->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &d->memory));
@@ -86,7 +89,16 @@ EXPORT void sg_release(Device *d, OrtValue *value) {
     d->api->ReleaseValue(value);
 }
 
-EXPORT int sg_run(Device *d, OrtValue **values) {
+// Bind the two supported streaming signatures. Inputs precede outputs;
+// state is always double-buffered, including when a GPU run has to be retried.
+EXPORT int sg_run_bound(Device *d, OrtValue **values, int count) {
+    if (count == 4) {
+        static const char *const inputs[] = {"spec", "state_in"};
+        static const char *const outputs[] = {"spec_e", "state_out"};
+        return ok(d->api, d->api->Run(d->session, NULL, inputs, (const OrtValue *const *)values, 2,
+                                      outputs, 2, values + 2));
+    }
+    if (count != 9) return 0;
     static const char *const inputs[] = {"wav", "enroll_n", "k", "v", "h", "c"};
     static const char *const outputs[] = {"frames", "h_out", "c_out"};
     return ok(d->api, d->api->Run(d->session, NULL, inputs, (const OrtValue *const *)values, 6,

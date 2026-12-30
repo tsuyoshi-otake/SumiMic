@@ -61,10 +61,19 @@ static void Until(Func<bool> condition)
     }
     throw new TimeoutException("UI did not settle");
 }
-Assert(DesktopSettings.ResolveGpu(null, () => true) && !DesktopSettings.ResolveGpu(null, () => false)
-    && !DesktopSettings.ResolveGpu(0, () => throw new Exception("opt-out probed GPU"))
-    && DesktopSettings.ResolveGpu(1, () => throw new Exception("opt-in probed GPU"))
-    && !DesktopSettings.ResolveGpu("1", () => false), "GPU default follows support and preserves saved choices");
+var igpu = new GpuAdapter("igpu", "Intel(R) UHD Graphics 630", 101, 0);
+var dgpu = new GpuAdapter("dgpu", "NVIDIA GeForce RTX 4060", 202, 2);
+Assert(DesktopSettings.ResolveGpu(null, null, () => [igpu, dgpu]).Selected == igpu
+    && !DesktopSettings.ResolveGpu(null, null, () => []).Enabled
+    && !DesktopSettings.ResolveGpu(false, dgpu.Id, () => throw new Exception("opt-out probed GPU")).Enabled
+    && DesktopSettings.ResolveGpu(true, dgpu.Id, () => [igpu]).Selected == null
+    && DesktopSettings.ResolveGpu(null, dgpu.Id, () => [dgpu with { Index = 0, Luid = 303 }, igpu]).Selected?.Luid == 303,
+    "GPU automatic, opt-out, unavailable and restored after DXGI reordering");
+Assert(CombinedFilter.CombinedEngine(VoiceEngine.DirectML, VoiceEngine.CpuFallback) == VoiceEngine.VoiceGpuOnly &&
+    CombinedFilter.CombinedEngine(VoiceEngine.CpuOverBudget, VoiceEngine.DirectML) == VoiceEngine.NoiseGpuOnly &&
+    CombinedFilter.CombinedEngine(VoiceEngine.DirectML, VoiceEngine.DirectML) == VoiceEngine.DirectML &&
+    new Update("", "", Engine: VoiceEngine.NoiseGpuOnly).Detail.Contains("DPDFNet2 (GPU)") &&
+    new Update("", "", Engine: VoiceEngine.VoiceGpuOnly).Detail.Contains("VoxLock (GPU)"), "per-filter GPU status");
 Assert(WindowsAudio.IsCable("CABLE Input (VB-Audio Virtual Cable)") &&
        !WindowsAudio.IsCable("ヘッドホン (Realtek Audio)") &&
        !WindowsAudio.IsCable("Virtual Cable"), "cable filter");
@@ -106,6 +115,8 @@ Assert(Find<ComboBox>("Separation").SelectedIndex == 0 &&
 AssertFixed(w);
 Assert(w.CanMinimize, "minimize remains available");
 Shot("fresh");
+var brand = Find<TextBlock>("Brand");
+Assert(brand.IsEffectivelyVisible && brand.Bounds.Width > 50 && brand.Bounds.Height > 16, "brand at startup");
 Click("Setup");
 Until(() => w.OwnedWindows.Any());
 var guide = w.OwnedWindows.Single();
@@ -251,10 +262,36 @@ Assert(Find<TextBlock>("VoiceModel").Text == "VoxLock Multi-talker" &&
 Shot("multi");
 var gpu = Find<CheckBox>("UseGpu");
 Assert(gpu.IsVisible && gpu.IsEnabled && gpu.IsChecked == false && !io.Last.UseGpu, "CPU default on unsupported hardware");
+io.Adapters = [igpu, dgpu];
 gpu.IsChecked = true;
 Until(() => io.Last!.UseGpu && Find<TextBlock>("StateLabel").Text == "送信中・GPU");
 Assert(io.Last!.Separation == VoiceSeparation.MultiTalker && io.Streams == 1, "live GPU selection preserves separator");
+var devicePicker = Find<ComboBox>("GpuPicker");
+Assert(devicePicker.ItemCount == 3 && io.Last.Adapter == igpu && devicePicker.IsEnabled, "automatic supported GPU");
+devicePicker.SelectedIndex = 2;
+Until(() => io.Last!.Adapter == dgpu && io.Last.UseGpu);
+Click("NoiseMode");
+Until(() => io.Last is { Isolate: true, ReduceNoise: true, UseGpu: true, Adapter.Index: 2 });
 Shot("gpu");
+Assert(devicePicker.SelectedItem!.ToString()!.Contains(dgpu.Name) &&
+    devicePicker.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains(dgpu.Name) == true),
+    "active card name displayed");
+Click("VoiceMode");
+Until(() => io.Last is { Isolate: false, ReduceNoise: true, UseGpu: true, Adapter.Index: 2 });
+Assert(gpu.IsVisible && devicePicker.IsEnabled && io.Streams == 1, "DPDFNet2 only keeps the GPU choice");
+io.Adapters = [igpu];
+Click("Refresh");
+Until(() => io.Last!.Adapter == null && B("Refresh").IsEnabled && Find<TextBlock>("StateLabel").Text!.Contains("CPU"));
+Assert(io.Last!.UseGpu && devicePicker.SelectedItem!.ToString()!.Contains("CPU"), "missing GPU must not select a different card");
+io.Adapters = [igpu, dgpu];
+Click("Refresh");
+Until(() => io.Last!.Adapter == dgpu && B("Refresh").IsEnabled);
+Click("VoiceMode");
+Click("NoiseMode");
+Until(() => io.Last is { Isolate: true, ReduceNoise: false, UseGpu: true, Adapter.Index: 2 });
+devicePicker.SelectedIndex = 0;
+Until(() => io.Last!.Adapter == igpu);
+Assert(io.Streams == 1, "one microphone stream through GPU and filter changes");
 Click("Bypass");
 Until(() => io.Last!.Unfiltered && !io.Last.UseGpu && !gpu.IsVisible);
 Click("Bypass");
@@ -338,7 +375,7 @@ Assert(io.Connections == 1 && io.Last is { Job: Job.Connect, InputId: "", Output
     && !B("Start").IsEnabled && !B("Preview").IsEnabled, "silent startup with no physical microphone");
 w.Close();
 Until(() => !w.IsVisible);
-var wizardAudio = new FakeAudio { PreferGpu = true };
+var wizardAudio = new FakeAudio { PreferGpu = true, PreferredGpu = dgpu.Id, Adapters = [igpu, dgpu] };
 var wizard = new VoiceSetup(wizardAudio, store);
 Button WizardButton(string name) => wizard.FindControl<Button>(name)!;
 wizard.Show();
@@ -353,7 +390,7 @@ Until(() => WizardButton("Keep").IsEnabled);
 Assert(wizardAudio.Last is { Job: Job.Enroll, OutputId: null, UseGpu: false } && !store.Exists, "record is memory-only");
 Press(WizardButton("Listen"));
 Until(() => WizardButton("Keep").IsEnabled);
-Assert(wizardAudio.Last is { Job: Job.Test, OutputId: null, Isolate: true, Compare:false, UseGpu: true,
+Assert(wizardAudio.Last is { Job: Job.Test, OutputId: null, Isolate: true, Compare:false, UseGpu: true, Adapter.Index: 2,
     Separation:VoiceSeparation.Standard } && wizard.FindControl<TextBlock>("PreviewModel")!.Text!.Contains("VoxLock v2"),
     "one local standard preview in setup");
 var firstSample = wizardAudio.Last!.Voice!;
@@ -384,8 +421,8 @@ AssertFixed(w);
 Assert(w.Width == 624 && w.Height == 520 && B("Start").IsVisible &&
     w.GetVisualDescendants().OfType<ScrollViewer>().Any(s => s.Extent.Height > s.Viewport.Height),
     "smaller work area keeps controls and scrolls");
-w.Width = 668;
-w.Height = 900;
+w.Width = 992;
+w.Height = 712;
 var prefs = new PreferencesWindow();
 prefs.Show();
 AssertFixed(prefs);
@@ -494,7 +531,41 @@ Find<ComboBox>("Separation").SelectedIndex = 2;
 Find<Slider>("Strength").Value = 55;
 Click("Start");
 Until(Live);
-Assert(io.Last is { UseGpu: true } && io.Streams == 1, "GPU selected before first stream");
+Assert(io.Last is { UseGpu: true, Adapter.Index: 0 } && io.Streams == 1, "GPU selected before first stream");
+Find<TextBlock>("Notice").Text = SumiMic.Core.Messages.Tr("UpToDate", ReleaseUpdater.Current);
+Find<Border>("NoticeBox").IsVisible = true;
+Shot("gpu-both");
+var scroll = Find<ScrollViewer>("MainScroll");
+Console.WriteLine($"Dual filter layout: {w.Width} x {w.Height}, content {scroll.Extent.Height}, viewport {scroll.Viewport.Height}");
+Assert(scroll.Extent.Height <= scroll.Viewport.Height + 1 && Find<Slider>("Gain").IsVisible,
+    "GPU + both filters + saved profile + update notice should fit in the standard window");
+w.Height = 620;
+Shot("gpu-short");
+Console.WriteLine($"Short window: {w.Width} x {w.Height}, content {scroll.Extent.Height}, viewport {scroll.Viewport.Height}");
+Assert(scroll.Extent.Height <= scroll.Viewport.Height + 1, "dual GPU layout fits a short desktop");
+// Reserve a Windows 11 taskbar (48 logical pixels) as well as the
+// application frame and margins reserved by the normal startup path.
+foreach (double scale in new[] { 1d, 1.25 })
+{
+    w.Height = 712;
+    var workArea = new PixelSize(1280, 768 - (int)(48 * scale)).ToSize(scale);
+    App.FitToWorkArea(w, workArea);
+    Shot($"desktop-1280x768-{100*scale:F0}");
+    Console.WriteLine($"1280x768 at {scale:P0}: window {w.Width} x {w.Height}, content {scroll.Extent.Height}, viewport {scroll.Viewport.Height}");
+    Assert(w.Width + 16 <= workArea.Width && w.Height + 55 <= workArea.Height + 1,
+        "window and Windows borders fit the desktop");
+    Assert(scroll.Extent.Height <= scroll.Viewport.Height + 1 && scroll.Extent.Width <= scroll.Viewport.Width + 1,
+        "both filters and update notification fit at " + scale);
+    foreach (Control c in new Control[] { Find<Slider>("Gain"), Find<Slider>("Strength"),
+        Find<ComboBox>("Cable"), Find<ComboBox>("GpuPicker"), Find<ComboBox>("Separation"), B("Start"), B("Preview") })
+    {
+        var point = c.TranslatePoint(new Point(0, 0), w);
+        Assert(c.IsEffectivelyVisible && point is { X: >= 0, Y: >= 0 } top &&
+            top.X + c.Bounds.Width <= w.ClientSize.Width + 1 && top.Y + c.Bounds.Height <= w.ClientSize.Height + 1,
+            $"on screen at {scale}: {c.Name}");
+    }
+}
+w.Height = 712;
 Assert(memory.Last is { InputId:"webcam", OutputId:UsbAudio.Id, Noise:true, Voice:true, BlockMs:160, MultiTalker:true, OverlapFocus:false },
     "remember confirmed stream immediately, before shutdown");
 Find<CheckBox>("AutoLevel").IsChecked = false;
@@ -525,7 +596,7 @@ Assert(memory.Last == sent, "migrate v0.7.6 mode without changing devices, mute 
 Console.WriteLine("Retired selection, saved stream migration and invalid resume checks OK");
 Launch(gpuReady: true);
 Until(Live);
-Assert(io.Last is { UseGpu: true }, "GPU selected before automatic resume");
+Assert(io.Last is { UseGpu: true, Adapter.Index: 0 }, "GPU selected before automatic resume");
 Assert(io.Last is { Job:Job.Stream, InputId:"webcam", OutputId:UsbAudio.Id, ReduceNoise:true,
     Isolate:true, BlockMs:160, Strength:.55f, Gain:0, AutoLevel:false, Separation:VoiceSeparation.MultiTalker, Voice.Length:48000 }
     && Find<ComboBox>("Separation").SelectedIndex == 2 && io.Streams == 1,
@@ -777,6 +848,11 @@ sealed class MemoryResume : IResumeStore
 sealed class FakeAudio : IAudio
 {
     public bool PreferGpu { get; init; }
+    public string? PreferredGpu { get; init; }
+    public GpuAdapter[] Adapters { get; set; } = [new("igpu", "Intel(R) UHD Graphics 630", 101, 0),
+        new("dgpu", "NVIDIA GeForce RTX 4060", 202, 2)];
+    public GpuOptions Gpus(bool? enabled = null) =>
+        DesktopSettings.ResolveGpu(enabled ?? PreferGpu, PreferredGpu, () => Adapters);
     public bool Cable, Installed, FailConnect, NoInput, FailStream, Preparing;
     public int Connections, Streams;
     public volatile bool Disconnect;
@@ -817,7 +893,7 @@ sealed class FakeAudio : IAudio
                 report(next.Unfiltered
                     ? new("送信中", "フィルターなしで送信中です。周囲の声や環境音も届きます。", .29f, .29f, .01, 0, true, 0, 20, 10, next)
                     : new("送信中", "Discord / Teams のマイクに SumiMic を選んでください。", .29f,.13f, 48.5,0,true,3.2f,65,
-                        next.Isolate ? next.BlockMs : 10, next, next.UseGpu ? VoiceEngine.DirectML : VoiceEngine.Cpu));
+                        next.Isolate ? next.BlockMs : 10, next, !next.UseGpu ? VoiceEngine.Cpu : next.Adapter == null ? VoiceEngine.CpuFallback : VoiceEngine.DirectML));
                 do
                 {
                     if (Disconnect) throw new IOException("test disconnect");

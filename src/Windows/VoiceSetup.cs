@@ -115,7 +115,8 @@ public sealed partial class VoiceSetup : Window
         {
             var result = await Task.Run(() =>
             {
-                var preview = job == Job.Test ? request with { UseGpu = _audio.PreferGpu } : request;
+                var gpu = job == Job.Test ? _audio.Gpus() : null;
+                var preview = gpu is { Enabled: true } ? request with { UseGpu = true, Adapter = gpu.Selected } : request;
                 return _audio.Run(preview, Show, cts.Token);
             });
             if (cts.IsCancellationRequested)

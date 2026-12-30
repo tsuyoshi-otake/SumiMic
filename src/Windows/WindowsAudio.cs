@@ -16,7 +16,7 @@ internal record Request(Job Job, string InputId, string? OutputId, bool Isolate,
     float[]? Voice, int BlockMs, float Strength, float Gain, bool AutoLevel,
     Func<(float strength, float gain, bool autoLevel)> Levels,
     DspMode Processing = DspMode.Auto, bool ReduceNoise = false, VoiceSeparation Separation = VoiceSeparation.Standard,
-    bool Compare = true, LiveStream? Live = null, bool UseGpu = false)
+    bool Compare = true, LiveStream? Live = null, bool UseGpu = false, GpuAdapter? Adapter = null)
 {
     internal bool Unfiltered => !Isolate && !ReduceNoise;
 }
@@ -27,12 +27,15 @@ internal record Update(string Status, string Text, float Input = 0, float Output
     internal string DisplayStatus => Engine switch
     {
         VoiceEngine.DirectML => Status + Tr("GpuSuffix"),
+        VoiceEngine.VoiceGpuOnly or VoiceEngine.NoiseGpuOnly => Status + Tr("GpuSuffix") + " + CPU",
         VoiceEngine.CpuFallback or VoiceEngine.CpuOverBudget => Status + Tr("CpuSuffix"),
         _ => Status
     };
 
     internal string Detail => Engine switch
     {
+        VoiceEngine.VoiceGpuOnly => "VoxLock (GPU) · DPDFNet2 (CPU)　" + Text,
+        VoiceEngine.NoiseGpuOnly => "VoxLock (CPU) · DPDFNet2 (GPU)　" + Text,
         VoiceEngine.CpuFallback => Tr("GpuUnavailable") + " " + Text,
         VoiceEngine.CpuOverBudget => Tr("GpuSlow") + " " + Text,
         _ => Text
@@ -40,7 +43,7 @@ internal record Update(string Status, string Text, float Input = 0, float Output
 }
 internal interface IAudio
 {
-    bool PreferGpu { get; }
+    GpuOptions Gpus(bool? enabled = null);
     UsbIdentity? Identity { get; }
     string? ConnectedMic { get; }
     void SetIdentity(UsbIdentity? identity);
@@ -50,7 +53,7 @@ internal interface IAudio
 
 internal sealed class WindowsAudio : IAudio, IDisposable
 {
-    public bool PreferGpu => DesktopSettings.ReadGpu();
+    public GpuOptions Gpus(bool? enabled = null) => DesktopSettings.ReadGpu(enabled);
     private LocalMic? _local;
     private string? _endpoint;
     public string? ConnectedMic => _local is { Connected: true } ? _endpoint : null;
@@ -129,14 +132,15 @@ internal sealed class WindowsAudio : IAudio, IDisposable
     internal static IFilter Load(Request request, VoiceEnrollment? enrollment)
     {
         string path = Path.Combine(AppContext.BaseDirectory, "models");
+        Func<int>? adapter = request.UseGpu ? () => GpuSupport.ResolveIndex(request.Adapter) : null;
         if (!request.Isolate)
         {
             enrollment?.Clear();
-            return request.ReduceNoise ? new DpdfNet(path, request.Processing) : new Passthrough(request.Processing);
+            return request.ReduceNoise ? new DpdfNet(path, request.Processing, adapter) : new Passthrough(request.Processing);
         }
         var voice = request.Voice ?? throw new InvalidOperationException(Tr("NeedSample"));
-        var speaker = new VoxLock(path, voice, request.BlockMs, 1, request.Processing, request.Separation, enrollment, request.UseGpu);
-        return request.ReduceNoise ? new CombinedFilter(path, speaker, request.Processing) : speaker;
+        var speaker = new VoxLock(path, voice, request.BlockMs, 1, request.Processing, request.Separation, enrollment, adapter);
+        return request.ReduceNoise ? new CombinedFilter(path, speaker, request.Processing, adapter) : speaker;
     }
 
     public float[]? Run(Request r, Action<Update> report, CancellationToken stop)
