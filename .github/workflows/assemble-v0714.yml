@@ -1,0 +1,210 @@
+name: Assemble SumiMic v0.7.14
+on:
+  push:
+    branches: [release/v0.7.14]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'tsuyoshi-otake/sumi-mic'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a5f19376be92e9bd5ddd017685d63d1cd94dde34
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install x64 NSIS 3.11 and Zig
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          for pkg in nsis_3.11-1_amd64.deb nsis-common_3.11-1_all.deb; do
+            curl --fail --location --retry 3 -o "$pkg" "https://deb.debian.org/debian/pool/main/n/nsis/$pkg"
+          done
+          echo '103a3284c1a5356efa0aba90fdfc391c3cde8e7df8726377cef0f98471584047  nsis-common_3.11-1_all.deb' | sha256sum -c
+          echo 'e6eb6ffb70f0df09e95dedb2d2cf55ad3c2679f7c2ae357d0c00cc4c83178690  nsis_3.11-1_amd64.deb' | sha256sum -c
+          dpkg-deb -x nsis_3.11-1_amd64.deb nsis
+          dpkg-deb -x nsis-common_3.11-1_all.deb nsis
+          echo "$RUNNER_TEMP/nsis/usr/bin" >> "$GITHUB_PATH"
+          echo "NSISDIR=$RUNNER_TEMP/nsis/usr/share/nsis" >> "$GITHUB_ENV"
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/python" -m pip install ziglang==0.14.1 onnx==1.24.0
+          echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
+      - name: Build and check the installer
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a5f19376be92e9bd5ddd017685d63d1cd94dde34
+          git archive --format=zip --prefix=SumiMic-0.7.14-source/ -o SumiMic-0.7.14-source.zip HEAD
+          python scripts/build.py
+          python scripts/setup.py
+          bash scripts/native.sh
+          unzip -q dist/SumiMic-0.7.14-Windows-x64.zip 'SumiMic/models/*' -d "$RUNNER_TEMP/packed"
+          models="$RUNNER_TEMP/packed/SumiMic/models"
+          (cd "$models" && sha256sum -c SHA256SUMS.txt && test "$(ls *.ort | wc -l)" = 5 && test "$(ls *_gpu.onnx | wc -l)" = 2)
+          unzip -p dist/SumiMic-0.7.14-Windows-x64.zip SumiMic/sumidsp.dll > build/packed.dll
+          objcopy -j .text -O binary build/packed.dll build/packed.bin
+          objcopy -j .text -O binary build/sumidsp.dll build/native.bin
+          cmp build/packed.bin build/native.bin
+          bash scripts/test-win64.sh "$models" --all
+          dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts=
+          dotnet run --project checks-ui -c Release --no-build -- --check-setup build/driver/USBip-0.9.8.1-x64.exe
+          mv SumiMic-0.7.14-source.zip dist/
+          cd dist
+          sha256sum SumiMic-0.7.14-Setup-x64.exe SumiMic-0.7.14-source.zip >SumiMic-0.7.14-SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sumimic-v0714
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            dist/SumiMic-0.7.14-Setup-x64.exe
+            dist/SumiMic-0.7.14-source.zip
+            dist/SumiMic-0.7.14-SHA256SUMS.txt
+  windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a5f19376be92e9bd5ddd017685d63d1cd94dde34
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v4
+        with:
+          name: sumimic-v0714
+          path: dist
+      - name: Check per-user app, desktop shortcut and protected test profile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\SumiMic'
+          $setup = Resolve-Path 'dist\SumiMic-0.7.14-Setup-x64.exe'
+          $digest = (Get-Content dist\SumiMic-0.7.14-SHA256SUMS.txt)[0].Split(' ')[0]
+          if ((Get-FileHash -Algorithm SHA256 $setup).Hash -ne $digest) { throw 'Setup checksum' }
+          $installed = Start-Process $setup -ArgumentList '/S' -PassThru -Wait
+          if ($installed.ExitCode -ne 0) { throw 'Silent app-only install failed' }
+          if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'SumiMic.lnk'))) { throw 'Desktop shortcut' }
+          if (Test-Path "$env:ProgramFiles\USBip\usbip.exe") { throw 'Unexpected USBip installation' }
+          $weights = @(Get-ChildItem "$dir\models\*.ort")
+          if ($weights.Count -ne 5 -or !(Test-Path "$dir\models\multi_enroll.ort") -or !(Test-Path "$dir\models\multi_chunk_int8.ort")) { throw 'Model set' }
+          foreach ($part in 'gpu\sumigpu.dll','gpu\DirectML.dll','gpu\onnxruntime.dll','models\voice_gpu.onnx','models\multi_voice_gpu.onnx') {
+            if (!(Test-Path "$dir\$part")) { throw "Missing GPU component $part" }
+          }
+          New-Item -ItemType Directory -Force build | Out-Null
+          Copy-Item "$dir\sumidsp.dll" 'build\sumidsp.dll'
+          dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts= -- --check-profile "$env:RUNNER_TEMP\voice-test"
+          if ($LASTEXITCODE -ne 0) { throw 'DPAPI profile test' }
+          $check = 'checks-ui\bin\Release\net10.0'
+          New-Item -ItemType Directory -Force "$check\models" | Out-Null
+          Copy-Item "$dir\models\*.ort" -Destination "$check\models" -Force
+          dotnet "$check\SumiMic.ViewCheck.dll" --check-live
+          if ($LASTEXITCODE -ne 0) { throw 'Live filter test' }
+      - name: Check setup skip, background startup, tray restore, single instance and removal
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\SumiMic'
+          $exe = Join-Path $dir 'SumiMic.exe'
+          function Wait-SumiWindow($p) {
+            foreach ($i in 1..90) {
+              Start-Sleep -Milliseconds 400
+              $p.Refresh()
+              if ($p.HasExited) { throw "Early exit $($p.ExitCode)" }
+              if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+                Write-Host $p.MainWindowTitle
+                return
+              }
+            }
+            throw 'Timed out waiting for SumiMic'
+          }
+          $wizard = Start-Process $exe -ArgumentList '--setup-voice' -PassThru
+          Wait-SumiWindow $wizard
+          Start-Sleep -Seconds 1
+          if (!$wizard.CloseMainWindow() -or !$wizard.WaitForExit(15000) -or $wizard.ExitCode -ne 2) { throw 'Setup skip' }
+          if (Test-Path "$env:LOCALAPPDATA\SumiMic\voice-v1.dat") { throw 'Unexpected recording' }
+          $null = New-Item -Path 'HKCU:\Software\SumiMic' -Force
+          $null = New-ItemProperty -Path 'HKCU:\Software\SumiMic' -Name CheckUpdates -Value 0 -PropertyType DWord -Force
+          $null = New-ItemProperty -Path 'HKCU:\Software\SumiMic' -Name ResumeSending -Value 1 -PropertyType DWord -Force
+          $null = New-ItemProperty -Path 'HKCU:\Software\SumiMic' -Name ActiveStreamV1 -Value ([byte[]](0x01,0x02)) -PropertyType Binary -Force
+          $null = New-ItemProperty -Path 'HKCU:\Software\SumiMic' -Name OverlapFocus -Value 1 -PropertyType DWord -Force
+          $null = New-ItemProperty -Path 'HKCU:\Software\SumiMic' -Name VoiceSeparation -Value 2 -PropertyType DWord -Force
+          $app = Start-Process $exe -ArgumentList '--tray' -PassThru
+          try {
+            Start-Sleep -Seconds 6
+            foreach ($i in 1..2) {
+              $app.Refresh()
+              if ($app.HasExited -or $app.MainWindowHandle -ne [IntPtr]::Zero) { throw 'App should be resident and hidden' }
+              $second = Start-Process $exe -PassThru
+              if (!$second.WaitForExit(12000) -or $second.ExitCode -ne 0) { throw 'Second instance did not forward activation' }
+              Wait-SumiWindow $app
+              if (!$app.CloseMainWindow()) { throw 'Close-to-tray request failed' }
+              Start-Sleep -Seconds 1
+            }
+            $app.Refresh()
+            if ($app.HasExited -or $app.MainWindowHandle -ne [IntPtr]::Zero) { throw 'Close did not minimize to tray' }
+            if ($null -ne (Get-ItemProperty 'HKCU:\Software\SumiMic').ActiveStreamV1) { throw 'Invalid resume persisted' }
+            Write-Host 'Invalid resume rejected during tray startup'
+            Write-Host 'Setup, background start, foreground activation twice and close-to-tray OK'
+          } finally {
+            if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
+          }
+          $null = New-ItemProperty -Path 'HKCU:\Software\SumiMic' -Name ActiveStreamV1 -Value ([byte[]](0x01,0x02)) -PropertyType Binary -Force
+          $uninstaller = Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -PassThru -Wait
+          if ($uninstaller.ExitCode -ne 0 -or (Test-Path $exe)) { throw 'App removal failed' }
+          if (Test-Path (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'SumiMic.lnk')) { throw 'Shortcut removal failed' }
+          $after = Get-ItemProperty 'HKCU:\Software\SumiMic' -ErrorAction SilentlyContinue
+          if ($null -ne $after.VoiceSeparation -or $null -ne $after.OverlapFocus -or $null -ne $after.ResumeSending -or $null -ne $after.ActiveStreamV1) { throw 'Resume settings not removed' }
+          Write-Host 'Uninstaller cleared resume preferences and active stream OK'
+      - name: Verify the one-time manual upgrade from v0.7.9
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SumiMic'
+          $key = 'HKCU:\Software\SumiMic'
+          $old = Join-Path $env:RUNNER_TEMP 'SumiMic-0.7.9-Setup-x64.exe'
+          Invoke-WebRequest -Uri 'https://github.com/tsuyoshi-otake/sumi-mic/releases/download/v0.7.9/SumiMic-0.7.9-Setup-x64.exe' -OutFile $old
+          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne '5247a54b6a1883bc0fb30368aa49ef728d9efafbcfdc5cc5dd85896e1fd8e1d7') { throw 'Old setup digest' }
+          $p = Start-Process $old -ArgumentList '/S' -PassThru -Wait
+          if ($p.ExitCode -ne 0 -or (Get-ItemProperty $arp).DisplayVersion -ne '0.7.9') { throw 'Old install failed' }
+          $null = New-Item -Path $key -Force
+          $null = New-ItemProperty -Path $key -Name VoiceSeparation -Value 2 -PropertyType DWord -Force
+          $null = New-ItemProperty -Path $key -Name ResumeSending -Value 0 -PropertyType DWord -Force
+          $data = Join-Path $env:LOCALAPPDATA 'SumiMic'
+          $null = New-Item -ItemType Directory -Path $data -Force
+          $voice = Join-Path $data 'voice-v1.dat'
+          [System.IO.File]::WriteAllBytes($voice,[byte[]](0x10,0x20,0x30))
+          $before = (Get-FileHash $voice).Hash
+          $p = Start-Process (Resolve-Path 'dist\SumiMic-0.7.14-Setup-x64.exe') -ArgumentList '/S' -PassThru -Wait
+          if ($p.ExitCode -ne 0 -or (Get-ItemProperty $arp).DisplayVersion -ne '0.7.14') { throw 'Upgrade failed' }
+          if ((Get-ItemProperty $key).VoiceSeparation -ne 2 -or (Get-ItemProperty $key).ResumeSending -ne 0 -or (Get-FileHash $voice).Hash -ne $before) { throw 'Existing settings or profile lost' }
+          if (!(Test-Path "$env:LOCALAPPDATA\Programs\SumiMic\gpu\DirectML.dll")) { throw 'No GPU runtime after upgrade' }
+          Write-Host 'v0.7.9 to v0.7.14 app upgrade retained preferences and profile file'
+  attach:
+    needs: [build, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sumimic-v0714
+      - name: Attach files to the matching draft without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api repos/tsuyoshi-otake/sumi-mic/releases/503258105 | jq -e '.draft and (.assets | length == 0) and .tag_name=="v0.7.14" and .target_commitish=="a5f19376be92e9bd5ddd017685d63d1cd94dde34"'
+          sha256sum -c SumiMic-0.7.14-SHA256SUMS.txt
+          gh release upload v0.7.14 SumiMic-0.7.14-Setup-x64.exe SumiMic-0.7.14-source.zip SumiMic-0.7.14-SHA256SUMS.txt
