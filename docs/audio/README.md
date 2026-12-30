@@ -2,7 +2,9 @@
 
 [← SumiMic の使い方](../../README.md)　·　[両方オン](#combined)　·　[音量を自動調整](#volume)　·　[素材と比較条件](SOURCES.md)
 
-**どのリンクも「処理前 → 0.7秒の無音 → 処理後」の順に再生します。** 同じ行の録音は共通です。まずは同じ行の「環境音」と「標準」を聴くと、どの音を抑えるかが分かります。音声は [GitHub 上の MP3](https://github.com/tsuyoshi-otake/sumi-mic/tree/main/docs/audio) を jsDelivr 経由で再生します。ダウンロードされた場合はそのファイルを開いてください。
+**[▶ 波形を見ながら9場面を聴き比べる（2分28秒）](https://cdn.jsdelivr.net/gh/tsuyoshi-otake/sumi-mic@fdba0081d1856aa8771246c44c072be38d2d1798/docs/video/filters.mp4)**　[動画の場面一覧](../video/README.md#filters)
+
+**下の表の音声はどれも「処理前 → 0.7秒の無音 → 処理後」の順に再生します。** 同じ行の録音は共通です。まずは同じ行の「環境音」と「標準」を聴くと、どの音を抑えるかが分かります。音声は [GitHub 上の MP3](https://github.com/tsuyoshi-otake/sumi-mic/tree/main/docs/audio) を jsDelivr 経由で再生します。ダウンロードされた場合はそのファイルを開いてください。
 
 ## 片方だけオン
 

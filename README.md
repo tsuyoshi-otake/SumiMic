@@ -4,7 +4,17 @@
 
 SumiMic は **打鍵音や周りの話し声を抑えて、Teams や Discord に自分の声を届ける** Windows 用の仮想マイクです。音声は PC 内で処理します。CPU だけでも使えます。RTX Voice や VB-CABLE は不要です。
 
-**[Windows x64 版をダウンロード（v0.7.15・試作版）](https://github.com/tsuyoshi-otake/sumi-mic/releases/download/v0.7.15/SumiMic-0.7.15-Setup-x64.exe)**　·　[使い方](#start)　·　[設定の選び方](#filters)　·　[更新方法](#update)　·　[SHA-256](https://github.com/tsuyoshi-otake/sumi-mic/releases/download/v0.7.15/SumiMic-0.7.15-SHA256SUMS.txt)
+**[Windows x64 版をダウンロード（v0.7.15・試作版）](https://github.com/tsuyoshi-otake/sumi-mic/releases/download/v0.7.15/SumiMic-0.7.15-Setup-x64.exe)**　·　[動画](#video)　·　[使い方](#start)　·　[設定の選び方](#filters)　·　[更新方法](#update)　·　[SHA-256](https://github.com/tsuyoshi-otake/sumi-mic/releases/download/v0.7.15/SumiMic-0.7.15-SHA256SUMS.txt)
+
+<a id="video"></a>
+
+[![SumiMic の使い方と効果を動画で見る。打鍵音の処理前後を波形と音声で比較します（1分23秒）](docs/video/guide-preview.gif)](https://cdn.jsdelivr.net/gh/tsuyoshi-otake/sumi-mic@fdba0081d1856aa8771246c44c072be38d2d1798/docs/video/guide.mp4)
+
+**[▶ 使い方と効果（1分23秒）](https://cdn.jsdelivr.net/gh/tsuyoshi-otake/sumi-mic@fdba0081d1856aa8771246c44c072be38d2d1798/docs/video/guide.mp4)**　[声の登録から](https://cdn.jsdelivr.net/gh/tsuyoshi-otake/sumi-mic@fdba0081d1856aa8771246c44c072be38d2d1798/docs/video/guide.mp4#t=12) · [子ども二人の比較から](https://cdn.jsdelivr.net/gh/tsuyoshi-otake/sumi-mic@fdba0081d1856aa8771246c44c072be38d2d1798/docs/video/guide.mp4#t=38) · [Teams・Discord の設定から](https://cdn.jsdelivr.net/gh/tsuyoshi-otake/sumi-mic@fdba0081d1856aa8771246c44c072be38d2d1798/docs/video/guide.mp4#t=63)
+
+**[▶ フィルター別に聴き比べる（2分28秒）](https://cdn.jsdelivr.net/gh/tsuyoshi-otake/sumi-mic@fdba0081d1856aa8771246c44c072be38d2d1798/docs/video/filters.mp4)**　[女性と子どもの声](https://cdn.jsdelivr.net/gh/tsuyoshi-otake/sumi-mic@fdba0081d1856aa8771246c44c072be38d2d1798/docs/video/filters.mp4#t=57) · [声を分けきれない例](https://cdn.jsdelivr.net/gh/tsuyoshi-otake/sumi-mic@fdba0081d1856aa8771246c44c072be38d2d1798/docs/video/filters.mp4#t=98) · [音量の自動調整](https://cdn.jsdelivr.net/gh/tsuyoshi-otake/sumi-mic@fdba0081d1856aa8771246c44c072be38d2d1798/docs/video/filters.mp4#t=127)
+
+操作は字幕と画面で説明します。音声が流れるのは比較中だけです。[見たい場面を選ぶ](docs/video/README.md)
 
 <a id="demo"></a>
 
