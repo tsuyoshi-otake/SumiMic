@@ -1,16 +1,18 @@
 <img src="src/Windows/Logo.png" alt="" width="72" height="72">
 
-# SumiMic 0.7.15（テスト版）
+# SumiMic 0.7.15
 
 SumiMic は Microsoft Teams や Discord で使える Windows x64 向けの仮想マイクアプリ（試作版）です。既定の「自分の声だけを残す」で周囲の話し声を抑えます。打鍵音や空調音も気になるときは「環境音を抑える」を追加でオンにできます。音声は端末内で処理します。NVIDIA 製 GPU や RTX Voice は不要です。
 
-**v0.7.15 テスト版**では、[GPU の選択](#gpu) と環境音除去の GPU 処理を追加しました。音声の接続、出力音量とフィルターを横に並べ、更新通知を上部に表示します。[検証の範囲](VERIFICATION.md#gpu-015)
+**v0.7.15** では、[GPU の選択](#gpu) と環境音除去の GPU 処理を追加しました。音声の接続と出力音量を左、フィルターを右にまとめ、[1280 × 768 の画面](docs/SumiMic-1280x768-125.png)でも操作しやすくしました。目印はミントグリーンの「S」です。[検証の範囲](VERIFICATION.md#gpu-015)
 
-**[公開中の Windows x64 インストーラー（v0.7.14）](https://github.com/tsuyoshi-otake/sumi-mic/releases/download/v0.7.14/SumiMic-0.7.14-Setup-x64.exe)**　[リリースノートと SHA-256](https://github.com/tsuyoshi-otake/sumi-mic/releases/tag/v0.7.14)
+**[Windows x64 インストーラーをダウンロード（v0.7.15）](https://github.com/tsuyoshi-otake/sumi-mic/releases/download/v0.7.15/SumiMic-0.7.15-Setup-x64.exe)**　[リリースノート](https://github.com/tsuyoshi-otake/sumi-mic/releases/tag/v0.7.15) ・ [SHA-256 一覧](https://github.com/tsuyoshi-otake/sumi-mic/releases/download/v0.7.15/SumiMic-0.7.15-SHA256SUMS.txt)
 
-**v0.7.13 以前からの更新には、上のインストーラーを使ってください。** リポジトリの改名により、旧版の「アップデート」からはこの版を取得できません。通話や配信を終え、タスクトレイの SumiMic を右クリックして「終了」を選び、アンインストールせずに上書きしてください。声の登録画面で「前の登録を残す」を選ぶと、保存済みの見本を引き継げます。v0.7.14 からはリポジトリ ID で更新を確認します。
+**v0.7.14 からはアプリ右上の「アップデート」で更新できます。** 通話や配信を終えて「更新して再起動」を選んでください。更新時に仮想マイクが一時的に切断されます。登録した声や設定は引き継がれます。
 
-**v0.7.14 では [設定](docs/SumiMic-settings.png) →「表示言語」から10言語を選べます。** 通話中もマイクを切らずに変更できます。日本語の操作ボタンは「マイクをオンにする」「マイクをオフにする」です。
+**v0.7.13 以前からの更新には、上のインストーラーを使ってください。** リポジトリの改名により、旧版の「アップデート」からはこの版を取得できません。通話や配信を終え、タスクトレイの SumiMic を右クリックして「終了」を選び、アンインストールせずに上書きしてください。声の登録画面で「前の登録を残す」を選ぶと、保存済みの見本を引き継げます。
+
+**[設定](docs/SumiMic-settings.png) →「表示言語」から10言語を選べます。** 通話中もマイクを切らずに変更できます。日本語の操作ボタンは「マイクをオンにする」「マイクをオフにする」です。
 
 新規インストール時の初期設定は **「自分の声だけを残す」＋「重なり対策なし」（VoxLock v2）** です。「なし」でも登録した声を残し、周囲の話し声を抑えます。以前に選んだモデルや保存済みの声は引き継ぎます。[標準モデルの軽量化と検証](VERIFICATION.md#standard-performance)
 
