@@ -76,9 +76,9 @@ public sealed class AudioPump : IDisposable
         lock (_gate)
         {
             if (!_stopped && Environment.TickCount64 - _ticks > 4000)
-                Fail(new TimeoutException("マイクの入力が途切れました。接続を確認してください。"));
+                Fail(new TimeoutException(Tr("InputLost")));
             if (!_stopped && !_onDemand && Environment.TickCount64 - _renderTicks > 4000)
-                Fail(new TimeoutException("仮想ケーブルへの出力が途切れました。接続を確認してください。"));
+                Fail(new TimeoutException(Tr("CableOutputLost")));
             var meter = (_inPeak, _outPeak, _ms, _playback.Gaps, _failure, _correction, _playback.Count / 48);
             _inPeak = _outPeak = 0;
             return meter;
@@ -104,7 +104,7 @@ public sealed class AudioPump : IDisposable
             if (_stopped) return;
             if (!float.IsFinite(peak))
             {
-                Fail(new InvalidDataException("音声入力に異常があります。マイクを確認してください。"));
+                Fail(new InvalidDataException(Tr("BadInput")));
                 return;
             }
             _inPeak = Math.Max(peak, _inPeak);
@@ -131,9 +131,9 @@ public sealed class AudioPump : IDisposable
             {
                 Fail(new InvalidOperationException(_blockSamples switch
                 {
-                    1920 => "処理が追いつきません。VoxLock の「標準　80 ms」を試してください。",
-                    3840 => "処理が追いつきません。VoxLock の「省CPU　160 ms」を試してください。",
-                    _ => "負荷が高いため送信を停止しました。他のアプリを閉じて再開してください。"
+                    1920 => Tr("SlowStandard"),
+                    3840 => Tr("SlowEco"),
+                    _ => Tr("Overloaded")
                 }));
                 return;
             }

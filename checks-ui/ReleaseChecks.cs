@@ -20,7 +20,11 @@ internal static class ReleaseChecks
         var newer = ReleaseUpdater.Parse(valid, current);
         if (newer?.Name != name || ReleaseUpdater.Parse(valid, newer.Version) != null ||
             ReleaseUpdater.Parse(valid, new Version(0, 8, 0)) != null) throw new Exception("Version ordering");
-        foreach (var invalid in new[] { Json(link, "sha256:" + hash, true), Json(link + "?other", "sha256:" + hash),
+        string legacy = link.Replace(ReleaseUpdater.Repository, "tsuyoshi-otake/SumiMic");
+        if (ReleaseUpdater.Parse(Json(legacy, "sha256:" + hash), current)?.Url != legacy)
+            throw new Exception("Previous repository release URL");
+        foreach (var invalid in new[] { Json(link.Replace("tsuyoshi-otake", "other"), "sha256:" + hash),
+                 Json(link.Replace("sumi-mic", "sumi-mic-2"), "sha256:" + hash), Json(link, "sha256:" + hash, true), Json(link + "?other", "sha256:" + hash),
                  Json(link.Replace("github.com", "example.org"), "sha256:" + hash), Json(link, "") })
         {
             try { ReleaseUpdater.Parse(invalid, current); throw new Exception("Unexpected release"); }

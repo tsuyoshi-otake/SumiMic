@@ -11,8 +11,11 @@ internal sealed record ReleaseAsset(Version Version, string Name, string Url, lo
 // a command line or a filename supplied by a release description.
 internal static class ReleaseUpdater
 {
-    internal const string Repository = "tsuyoshi-otake/SumiMic";
-    private const string Latest = $"https://api.github.com/repos/{Repository}/releases/latest";
+    internal const string Repository = "tsuyoshi-otake/sumi-mic";
+    private const string LegacyRepository = "tsuyoshi-otake/SumiMic";
+    // Pin the GitHub repository ID so that a rename cannot break update
+    // discovery or make a newly created repository at the old name trusted.
+    private const string Latest = "https://api.github.com/repositories/1516492364/releases/latest";
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromMinutes(10) };
     internal static readonly Version Current = Version.Parse(typeof(App).Assembly.GetName().Version!.ToString(3));
     internal static string Folder => Path.Combine(Environment.GetFolderPath(
@@ -26,14 +29,15 @@ internal static class ReleaseUpdater
             v.Build < 0 || v.Revision >= 0 || tag != "v" + v) throw new InvalidDataException();
         if (v <= current) return null;
         string name = $"SumiMic-{v}-Setup-x64.exe";
-        string url = $"https://github.com/{Repository}/releases/download/{tag}/{name}";
+        string path = $"/releases/download/{tag}/{name}";
         foreach (var item in root.GetProperty("assets").EnumerateArray())
         {
             if (item.GetProperty("name").GetString() != name) continue;
             string? hash = item.GetProperty("digest").GetString();
             long size = item.GetProperty("size").GetInt64();
+            string? url = item.GetProperty("browser_download_url").GetString();
             if (item.GetProperty("state").GetString() != "uploaded" ||
-                item.GetProperty("browser_download_url").GetString() != url ||
+                (url != $"https://github.com/{Repository}{path}" && url != $"https://github.com/{LegacyRepository}{path}") ||
                 size is <= 0 or > 536870912 || hash is not { Length: 71 } ||
                 !hash.StartsWith("sha256:", StringComparison.Ordinal) || !hash[7..].All(char.IsAsciiHexDigit))
                 throw new InvalidDataException();

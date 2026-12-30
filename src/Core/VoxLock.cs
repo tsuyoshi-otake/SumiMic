@@ -109,7 +109,7 @@ internal sealed unsafe class VoxStream : IDisposable
         VoiceEnrollment? enrollment = null, bool useGpu = false)
     {
         if (voice.Length != 48000 || length is not (640 or 1280 or 2560) || threads is < 1 or > 4)
-            throw new ArgumentException("VoxLock の声の見本またはブロック長が不正です。");
+            throw new ArgumentException(Tr("BadVoxLock"));
         _dsp = dsp;
         _length = length;
         _wav = new float[length + Tail];

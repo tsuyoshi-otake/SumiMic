@@ -13,7 +13,7 @@ public sealed partial class MainWindow : Window
 {
     private sealed record DspChoice(DspMode Mode)
     {
-        public override string ToString() => "DSP　" + DspSupport.Name(Mode);
+        public override string ToString() => Tr("DspPrefix") + DspSupport.Name(Mode);
     }
 
     private readonly IAudio _audio;
@@ -52,10 +52,8 @@ public sealed partial class MainWindow : Window
                     _saved = true;
                 }
             }
-            catch (Exception) { NotifyUser("保存済みの声を読み込めません。再登録または削除を選んでください。"); }
-            if (Screens.ScreenFromWindow(this) is { } screen)
-                Height = Math.Min(Height, Math.Max(MinHeight, screen.WorkingArea.Height / screen.Scaling - 55));
-            await Scan(TakeResume());
+            catch (Exception) { NotifyUser(Tr("LoadVoiceFailed")); }
+            await Scan(TakeResume(), initialize: true);
         };
         Refresh.Click += async (_, _) =>
         {
@@ -65,12 +63,12 @@ public sealed partial class MainWindow : Window
         Input.SelectionChanged += (_, _) => SettingsChanged();
         Cable.SelectionChanged += (_, _) => SettingsChanged();
         Block.SelectionChanged += (_, _) => SettingsChanged();
-        UseGpu.IsChecked = DesktopSettings.Read("UseGpu");
         UseGpu.IsCheckedChanged += (_, _) =>
         {
+            if (_loading) return;
             SettingsChanged();
             try { DesktopSettings.Write("UseGpu", UseGpu.IsChecked == true); }
-            catch (Exception) { NotifyUser("GPU の設定を保存できませんでした。"); }
+            catch (Exception) { NotifyUser(Tr("SaveGpuFailed")); }
         };
         SimdPicker.SelectionChanged += (_, _) => SettingsChanged();
         Bypass.Click += (_, _) =>
@@ -80,22 +78,17 @@ public sealed partial class MainWindow : Window
         };
         NoiseMode.Click += (_, _) => Modes(!_noise, _voice);
         VoiceMode.Click += (_, _) => Modes(_noise, !_voice);
-        foreach (var mode in Enum.GetValues<VoiceSeparation>())
-        {
-            var item = (ComboBoxItem)Separation.Items[(int)mode]!;
-            var (name, description) = ModelGuide.Voice(mode);
-            ToolTip.SetTip(item, $"{name}　{description}");
-            Avalonia.Automation.AutomationProperties.SetHelpText(item, description);
-        }
+        DescribeModes();
         Separation.SelectedIndex = (int)DesktopSettings.ReadSeparation();
         ShowModelDetails();
         Separation.SelectionChanged += (_, _) =>
         {
+            if (_selecting) return;
             ShowModelDetails();
             SettingsChanged();
             if (_loading || (_resuming && !_sending)) return;
             try { DesktopSettings.WriteSeparation(SelectedSeparation); }
-            catch (Exception) { NotifyUser("声の重なり対策の設定を保存できませんでした。"); }
+            catch (Exception) { NotifyUser(Tr("SaveOverlapFailed")); }
         };
         Strength.ValueChanged += (_, _) => Levels();
         Gain.ValueChanged += (_, _) => Levels();
@@ -111,9 +104,9 @@ public sealed partial class MainWindow : Window
         Forget.Click += (_, _) =>
         {
             try { _store?.Delete(); }
-            catch (Exception) { Idle("保存済みの声を削除できませんでした。ファイルの権限を確認してください。", true); return; }
+            catch (Exception) { Idle(Tr("DeleteFailed"), true); return; }
             ForgetSample();
-            Idle("声の見本を削除しました。");
+            Idle(Tr("Deleted"));
         };
         Preview.Click += async (_, _) => await Run(Job.Test);
         Start.Click += async (_, _) =>
@@ -155,6 +148,24 @@ public sealed partial class MainWindow : Window
         _ => VoiceSeparation.Standard
     };
 
+    private void DescribeModes()
+    {
+        foreach (var mode in Enum.GetValues<VoiceSeparation>())
+        {
+            var item = (ComboBoxItem)Separation.Items[(int)mode]!;
+            var (name, description) = ModelGuide.Voice(mode);
+            ToolTip.SetTip(item, $"{name}　{description}");
+            Avalonia.Automation.AutomationProperties.SetHelpText(item, description);
+        }
+    }
+
+    private void DescribeFilters()
+    {
+        bool raw = !_voice && !_noise;
+        FilterTitle.Text = raw ? Tr("Unfiltered") : Tr("Filters");
+        Bypass.Content = raw ? Tr("RestoreFilters") : Tr("Bypass");
+    }
+
     private void ShowModelDetails()
     {
         FilterOptions.Spacing = _voice && _noise ? 6 : 10;
@@ -167,8 +178,8 @@ public sealed partial class MainWindow : Window
         VoiceDescription.Text = description;
         Avalonia.Automation.AutomationProperties.SetHelpText(Separation, $"{name}　{description}");
         NoiseDescription.Text = _voice
-            ? "声を抽出した後に、打鍵音や空調音を抑えます。"
-            : "打鍵音や空調音を抑えます。人の声は区別しません。";
+            ? Tr("NoiseAfter")
+            : Tr("NoiseOnly");
     }
 
     private void Levels()
@@ -183,9 +194,9 @@ public sealed partial class MainWindow : Window
 
     private void ShowCorrection(float? db)
     {
-        AutoValue.Text = Gain.Value == 0 ? "ミュート" : !_autoLevel ? "手動で調整"
-            : db is float value ? $"補正 {value:+0.0;-0.0;0.0} dB"
-            : "小さな声を上げ、大きな声を抑えます";
+        AutoValue.Text = Gain.Value == 0 ? Tr("Muted") : !_autoLevel ? Tr("Manual")
+            : db is float value ? Tr("Correction", value)
+            : Tr("AutoHint");
     }
 
     private void SaveSample()
@@ -199,11 +210,11 @@ public sealed partial class MainWindow : Window
             {
                 if (!_switching) ConfirmStream(_live!.Current);
                 ReadyControls();
-                NotifyUser("声の見本をこの PC に保存しました。");
+                NotifyUser(Tr("SavedHere"));
             }
-            else Idle("声の見本をこの Windows ユーザー用に暗号化して保存しました。");
+            else Idle(Tr("Encrypted"));
         }
-        catch (Exception) { NotifyUser("声を保存できませんでした。今回だけ利用します。"); }
+        catch (Exception) { NotifyUser(Tr("SessionOnly")); }
     }
 
     private void ForgetSample()
@@ -218,7 +229,7 @@ public sealed partial class MainWindow : Window
     {
         if (Streaming && voice && _sample == null)
         {
-            NotifyUser("声の登録が必要です。送信を停止して「自分の声だけを残す」を選び、声を4秒登録してください。現在の送信は続いています。");
+            NotifyUser(Tr("NeedVoiceLive"));
             return;
         }
         if ((_noise || _voice) && !noise && !voice)
@@ -228,8 +239,7 @@ public sealed partial class MainWindow : Window
         NoiseMode.Classes.Set("chosen", noise);
         VoiceMode.Classes.Set("chosen", voice);
         bool raw = !voice && !noise;
-        FilterTitle.Text = raw ? "フィルターなし" : "ノイズ除去モード";
-        Bypass.Content = raw ? "フィルターを戻す" : "フィルターをオフ";
+        DescribeFilters();
         RawHint.IsVisible = raw;
         LevelOptions.IsVisible = !raw;
         ShowModelDetails();
@@ -257,54 +267,54 @@ public sealed partial class MainWindow : Window
         Enroll.IsEnabled = ready && mic;
         Forget.IsEnabled = ready;
         SaveVoice.IsEnabled = SaveHiddenVoice.IsEnabled = editable;
-        SaveVoice.Content = _store?.Exists == true ? "保存分を更新" : "このPCに保存";
+        SaveVoice.Content = _store?.Exists == true ? Tr("Replace") : Tr("SaveLocal");
         SaveVoice.IsVisible = _store != null && _sample != null && !_saved;
         SaveHiddenVoice.IsVisible = !_voice && SaveVoice.IsVisible;
-        SaveHiddenVoice.Content = _store?.Exists == true ? "一時登録した声で保存分を更新" : "一時登録した声をこのPCに保存";
+        SaveHiddenVoice.Content = _store?.Exists == true ? Tr("ReplaceTemporary") : Tr("SaveTemporary");
         Forget.IsVisible = _sample != null || _store?.Exists == true;
-        VoiceText.Text = _sample == null ? "静かな場所で、自分の声を4秒録音します。"
-            : _saved ? "登録済み　このPCに保存済み" : _store?.Exists == true ? "一時登録中　前の見本は保存済み" : "一時登録中　終了時に消去";
-        Enroll.Content = _sample == null ? "声を4秒登録" : "再登録";
+        VoiceText.Text = _sample == null ? Tr("EnrollHint")
+            : _saved ? Tr("Registered") : _store?.Exists == true ? Tr("PreviousSaved") : Tr("Temporary");
+        Enroll.Content = _sample == null ? Tr("Enroll") : Tr("ReEnroll");
         Preview.IsEnabled = ready && canSend;
-        Preview.Content = _voice && SelectedSeparation != VoiceSeparation.Standard ? "4秒録音して比較" : "4秒録音して試聴";
+        Preview.Content = _voice && SelectedSeparation != VoiceSeparation.Standard ? Tr("Compare") : Tr("Preview");
         Start.IsEnabled = !_loading && _current?.IsCancellationRequested != true && (_current != null || setup || mic);
         Start.Classes.Set("stopping", _current != null);
         UpdateResumeHint();
-        Start.Content = _current != null ? _job == Job.Stream ? "送信を停止" : "キャンセル"
-            : needsVoice ? "声を4秒登録" : setup ? "仮想マイクの準備" : "送信を開始";
+        Start.Content = _current != null ? _job == Job.Stream ? Tr("MicOff") : Tr("Cancel")
+            : needsVoice ? Tr("Enroll") : setup ? Tr("SetUpMic") : Tr("MicOn");
         if (setup)
-            DiscordHint.Text = "「接続手順」で USBip と USB ID を設定します。";
+            DiscordHint.Text = Tr("GuideUsb");
         else if (route?.Id == UsbAudio.Id)
-            DiscordHint.Text = _audio.ConnectedMic is string name ? $"Teams / Discord のマイク　→　{name}"
-                : _current != null && _job is (Job.Connect or Job.Stream) ? "Windows のマイクを確認しています。"
-                : "未接続です。「デバイスを再検出」で再接続します。";
+            DiscordHint.Text = _audio.ConnectedMic is string name ? Tr("ChatMic", name)
+                : _current != null && _job is (Job.Connect or Job.Stream) ? Tr("CheckWindowsMic")
+                : Tr("Reconnect");
         else
         {
             string dest = (route?.Name.Split('(')[0].Trim() ?? "").Replace(" Input", " Output", StringComparison.OrdinalIgnoreCase);
             if (!dest.Contains("Output", StringComparison.OrdinalIgnoreCase)) dest = "CABLE Output";
-            DiscordHint.Text = $"Teams / Discord のマイク　→　{dest}";
+            DiscordHint.Text = Tr("ChatMic", dest);
         }
     }
 
     private void Idle(string? detail = null, bool error = false)
     {
         ReadyControls();
-        string? text = Input.SelectedItem == null ? "マイクを接続して「デバイスを再検出」を押してください。"
-            : _voice && _sample == null ? "自分の声を先に登録してください。"
-            : Cable.SelectedItem is not Device { NeedsSetup: false } ? "「仮想マイクの準備」から設定してください。試聴はそのまま使えます。"
-            : !_voice && !_noise ? "フィルターなしで使えます。出力音量100%でマイクの音をそのまま送ります。"
-            : _voice && SelectedSeparation == VoiceSeparation.MultiTalker ? "標準 → 多人数AI の順で比較できます。本人が黙る場面も試してください。"
-            : _voice && SelectedSeparation == VoiceSeparation.Focus ? "「4秒録音して比較」で同じ録音を標準、従来の対策の順に再生します。"
-            : _voice && _noise ? "声を抽出してから環境音を抑えます。音が途切れたら片方をオフにしてください。"
+        string? text = Input.SelectedItem == null ? Tr("PlugMic")
+            : _voice && _sample == null ? Tr("VoiceFirst")
+            : Cable.SelectedItem is not Device { NeedsSetup: false } ? Tr("SetupPreview")
+            : !_voice && !_noise ? Tr("RawReady")
+            : _voice && SelectedSeparation == VoiceSeparation.MultiTalker ? Tr("CompareMulti")
+            : _voice && SelectedSeparation == VoiceSeparation.Focus ? Tr("CompareFocus")
+            : _voice && _noise ? Tr("BothHint")
             : Cable.SelectedItem is Device { Id: UsbAudio.Id } && _audio.ConnectedMic != null
-                ? "仮想マイクは接続済みです。「送信を開始」を押すまで無音です。"
-            : "「4秒録音して試聴」で、送信せずに自分の声を確認できます。";
-        ShowStatus(new(error ? "停止しました" : "待機中", detail ?? text), error);
+                ? Tr("ConnectedSilent")
+            : Tr("PreviewHint");
+        ShowStatus(new(error ? Tr("Stopped") : Tr("Idle"), detail ?? text), error);
     }
 
     private void ShowStatus(Update info, bool error = false)
     {
-        string status = info.Sending && !_voice && !_noise ? "送信中・フィルターなし" : info.DisplayStatus;
+        string status = info.Sending && !_voice && !_noise ? Tr("LiveRaw") : info.DisplayStatus;
         if (StateLabel.Text != status) UpdateTray(status);
         StateLabel.Text = status;
         ShowCorrection(info.Sending ? info.CorrectionDb : null);
@@ -314,8 +324,8 @@ public sealed partial class MainWindow : Window
         Message.Classes.Set("error", error);
         Message.Text = info.Detail;
         Timing.Text = info.Sending
-            ? $"処理 {info.TimeMs:F1} / {info.BudgetMs} ms　再生待ち {info.QueuedMs} ms　音切れ {info.Gaps} 回"
-            : info.TimeMs > 0 ? $"平均処理 {info.TimeMs:F1} ms" : "48 kHz    /    モノラル";
+            ? Tr("Timing", info.TimeMs, info.BudgetMs, info.QueuedMs, info.Gaps)
+            : info.TimeMs > 0 ? Tr("Average", info.TimeMs) : Tr("Mono");
         Meter(InLevel, InDb, info.Input);
         Meter(OutLevel, OutDb, info.Output);
     }
@@ -327,18 +337,20 @@ public sealed partial class MainWindow : Window
         label.Text = db <= -60 ? "−∞ dB" : $"{db:F1} dB";
     }
 
-    private async Task Scan(StreamResume? resume = null)
+    private async Task Scan(StreamResume? resume = null, bool initialize = false)
     {
         if (_loading || _current != null) return;
         _loading = true;
         ReadyControls();
-        ShowStatus(new("確認中", "オーディオデバイスを確認しています。"));
+        ShowStatus(new(Tr("Checking"), Tr("CheckingDevices")));
         string? old = resume?.InputId ?? (Input.SelectedItem as Device)?.Id ?? _sampleMic;
         string? outId = resume?.OutputId ?? (Cable.SelectedItem as Device)?.Id;
         string? failure = null;
         try
         {
-            var devices = await Task.Run(_audio.List);
+            var list = Task.Run(_audio.List);
+            if (initialize) UseGpu.IsChecked = await Task.Run(() => _audio.PreferGpu);
+            var devices = await list;
             Input.ItemsSource = devices.Inputs;
             Cable.ItemsSource = devices.Outputs;
             Input.SelectedItem = devices.Inputs.FirstOrDefault(d => d.Id == old)
@@ -363,7 +375,7 @@ public sealed partial class MainWindow : Window
                 await Run(Job.Stream);
                 return;
             }
-            NotifyUser("自動再開を見送りました。前回のマイク、出力先、保存した声を確認し、手動で送信してください。");
+            NotifyUser(Tr("ResumeSkipped"));
         }
         if (failure == null && Cable.SelectedItem is Device { Id: UsbAudio.Id, NeedsSetup: false })
             await Run(Job.Connect);
@@ -376,7 +388,7 @@ public sealed partial class MainWindow : Window
         if (_job == Job.Stream) { _live?.Detach(); EndStream(_closing); }
         _current?.Cancel();
         ReadyControls();
-        ShowStatus(new("停止中", "音声デバイスを解放しています。"));
+        ShowStatus(new(Tr("Stopping"), Tr("Releasing")));
     }
 
     private async Task Run(Job job)
@@ -388,8 +400,8 @@ public sealed partial class MainWindow : Window
         _current = cts;
         _job = job;
         ReadyControls();
-        ShowStatus(connecting ? new("接続中", "無音の仮想マイクを Windows に接続しています。")
-            : new("準備中", "マイクを準備しています。"));
+        ShowStatus(connecting ? new(Tr("Connecting"), Tr("ConnectingSilent"))
+            : new(Tr("Preparing"), Tr("PreparingMic")));
         using var live = job == Job.Stream ? new LiveStream() : null;
         _live = live;
         var request = CreateRequest(job);
@@ -425,17 +437,17 @@ public sealed partial class MainWindow : Window
                     ForgetSample();
                     _sample = fresh;
                     _sampleMic = mic!.Id;
-                    message = "声を登録しました。試聴してから送信を開始できます。";
+                    message = Tr("Enrolled");
                 }
             }
             else if (job == Job.Test)
             {
                 int budget = request.Isolate ? request.BlockMs : 10;
-                string advice = previewMs < .93 * budget ? "試聴の録音は保存されていません。"
-                    : request.Isolate && request.BlockMs == 40 ? "音切れ対策に「標準　80 ms」を試してください。"
-                    : request.Isolate && request.BlockMs == 80 ? "音切れ対策に「省CPU　160 ms」を試してください。"
-                    : "音切れの可能性があります。CPU 負荷を下げてください。";
-                message = $"試聴完了　平均 {previewMs:F1} ms / {budget} ms　{advice}";
+                string advice = previewMs < .93 * budget ? Tr("PreviewNotSaved")
+                    : request.Isolate && request.BlockMs == 40 ? Tr("TryStandard")
+                    : request.Isolate && request.BlockMs == 80 ? Tr("TryEco")
+                    : Tr("CpuHigh");
+                message = Tr("PreviewDone", previewMs, budget, advice);
             }
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
@@ -443,7 +455,7 @@ public sealed partial class MainWindow : Window
         finally
         {
             if (cts.IsCancellationRequested && !error)
-                message = job == Job.Stream ? "送信を停止しました。" : "キャンセルしました。";
+                message = job == Job.Stream ? Tr("TurnedOff") : Tr("Canceled");
             if (job == Job.Stream) EndStream(_closing);
             _live = null;
             _switching = false;
@@ -458,13 +470,13 @@ public sealed partial class MainWindow : Window
     {
         Exception cause = ex.GetBaseException();
         if (cause is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
-            return "DLL を読み込めません。ZIP をすべて展開し、接続手順から Visual C++ x64 を確認してください。";
+            return Tr("DllFailed");
         if (cause is UnauthorizedAccessException || cause.HResult == unchecked((int)0x80070005))
-            return "Windows のプライバシー設定でデスクトップアプリのマイク使用を許可してください。";
+            return Tr("PrivacySettings");
         if (cause is COMException)
-            return $"デバイスを再検出してください。Windows 側で入出力を 48 kHz に設定すると改善する場合があります。({cause.HResult:X8})";
+            return Tr("FormatFailed", cause.HResult);
         if (cause is FileNotFoundException || cause.Message.Contains("NO_SUCHFILE"))
-            return "必要なファイルが見つかりません。ZIP をフォルダーごと展開してください。";
+            return Tr("FilesMissing");
         return cause.Message.Length < 165 ? cause.Message : cause.Message[..165] + "…";
     }
 
@@ -472,7 +484,7 @@ public sealed partial class MainWindow : Window
     {
         var guide = new Window
         {
-            Icon = this.Icon, Title = "SumiMic  /  接続手順", Width = 552, Height = 658, MinWidth = 410, MinHeight = 320,
+            Icon = this.Icon, Title = Tr("GuideTitle"), Width = 552, Height = 658, MinWidth = 410, MinHeight = 320,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         var stack = new StackPanel { Margin = new Thickness(24), Spacing = 15 };
@@ -492,24 +504,24 @@ public sealed partial class MainWindow : Window
             };
             stack.Children.Add(button);
         }
-        Line("SumiMic 仮想マイク（試験版）", true);
-        Line("Windows 10（1903 以降）と 11 の x64 用です。VB-CABLE は不要です。セットアップで仮想マイクも選んだ場合は、再起動の案内を確認してください。");
-        Line("仮想マイクの USB ID", true);
-        Line("セットアップで指定した値を使います。変更するときは、使用権のある VID と PID を半角の16進数で各4桁入力してください。共有の試験用 ID は個人テスト専用です。ほかの機器との重複に注意してください。");
+        Line(Tr("VirtualHeading"), true);
+        Line(Tr("SupportedWindows"));
+        Line(Tr("UsbIdTitle"), true);
+        Line(Tr("UsbRules"));
         var editor = new UsbIdEditor(_audio) { IsEnabled = !Streaming };
-        if (Streaming) Line("USB ID の変更やドライバーの追加には送信の停止が必要です。");
+        if (Streaming) Line(Tr("UsbStop"));
         stack.Children.Add(editor);
-        Link("USB ID の設定と利用条件 ↗", "https://github.com/tsuyoshi-otake/SumiMic#usb-id");
+        Link(Tr("UsbTerms"), "https://github.com/tsuyoshi-otake/sumi-mic#usb-id");
         if (!Streaming && !UsbAudio.Installed)
         {
-            Line("付属の USBip 0.9.8.1 の仮想 USB ドライバー、接続ツールと Visual C++ ランタイムを追加します。管理者の承認が必要です。先に復元ポイントを作成し、会社の PC では管理者の許可を確認してください。");
-            Line("導入中は USB 3.0 ハブが再起動し、接続機器が一時的に切れます。ファイル転送・通話・録音を終えてから開始してください。");
-            var install = new Button { Content = "仮想マイクを追加する（USBip）", Padding = new Thickness(16, 9) };
+            Line(Tr("DriverInfo"));
+            Line(Tr("DriverWarning"));
+            var install = new Button { Content = Tr("AddVirtual"), Padding = new Thickness(16, 9) };
             var result = new TextBlock { TextWrapping = TextWrapping.Wrap };
             install.Click += async (_, _) =>
             {
                 install.IsEnabled = false;
-                result.Text = "USBip を確認しています。発行元を確認して管理者の承認を行ってください。";
+                result.Text = Tr("CheckDriver");
                 var status = await DriverSetup.Install();
                 result.Text = DriverSetup.Message(status);
                 install.IsEnabled = status is DriverSetup.Result.Cancelled or DriverSetup.Result.Failed;
@@ -517,17 +529,17 @@ public sealed partial class MainWindow : Window
             stack.Children.Add(install);
             stack.Children.Add(result);
         }
-        Link("USBip 公式リリースと注意事項 ↗", DriverSetup.Release);
-        Line("設定後にこの画面を閉じると、SumiMic が無音の仮想マイクを接続します。出力先が別の場合は「SumiMic 仮想マイク」を選んで「デバイスを再検出」を押してください。");
-        Line("Discord と Teams の設定", true);
-        Line("Windows の「サウンド」→「入力」に表示されたマイク名を選びます。通常は「マイク (SumiMic)」です。USBip は接続用のソフトです。通話アプリに表示されない場合は、マイクの一覧を開き直してください。声を届けるには「送信を開始」を押します。");
-        Line("Discord　ユーザー設定 → 音声・ビデオ → 入力デバイス");
-        Line("Teams　設定 → デバイス → マイク。会議中はマイク横のメニューでも選べます。");
-        Line("送信停止後の仮想マイクは無音です。アプリを閉じると仮想マイクが消え、通話アプリが他のマイクに切り替わる場合があります。終了前に通話をミュートしてください。");
-        Line("既存の VB-CABLE を使う場合", true);
-        Line("出力先を CABLE Input に、Discord / Teams のマイクを CABLE Output にします。USBip の導入は不要です。");
-        Line("DLL エラーが出る場合");
-        Link("Microsoft Visual C++ 再頒布可能パッケージの案内 ↗", "https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist");
+        Link(Tr("OfficialUsb"), DriverSetup.Release);
+        Line(Tr("AfterSetup"));
+        Line(Tr("ChatSettings"), true);
+        Line(Tr("ChatHelp"));
+        Line(Tr("DiscordPath"));
+        Line(Tr("TeamsPath"));
+        Line(Tr("QuitWarning"));
+        Line(Tr("CableTitle"), true);
+        Line(Tr("CableHelp"));
+        Line(Tr("DllTitle"));
+        Link(Tr("RuntimeLink"), "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist");
         _dialog = true;
         try { await guide.ShowDialog(this); }
         finally { _dialog = false; }

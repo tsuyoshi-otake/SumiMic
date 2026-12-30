@@ -43,8 +43,8 @@ internal static partial class UsbAudio
 
     internal static Device Route(bool installed, UsbIdentity? identity)
     {
-        string label = !installed ? "USBip 初回設定" : identity == null ? "USB ID 未設定" : "USBip";
-        return new(Id, $"SumiMic 仮想マイク（{label}）", !installed || identity == null);
+        string label = !installed ? Tr("UsbFirst") : identity == null ? Tr("UsbUnset") : "USBip";
+        return new(Id, Tr("VirtualDevice", label), !installed || identity == null);
     }
 
     // Localized endpoint names may be generic. Match both words and the serial.
@@ -95,30 +95,30 @@ internal static partial class UsbAudio
 
     internal static string Attach(LocalMic server, MMDeviceEnumerator manager, Action<Update> report, CancellationToken stop)
     {
-        if (!Installed) throw new InvalidOperationException("接続手順から USBip を標準の場所にインストールしてください。");
-        if (Find(manager, server.Identity) != null) throw new InvalidOperationException("SumiMic マイクがすでにあります。別の送信を止めてから再試行してください。");
+        if (!Installed) throw new InvalidOperationException(Tr("InstallUsb"));
+        if (Find(manager, server.Identity) != null) throw new InvalidOperationException(Tr("MicExists"));
         stop.ThrowIfCancellationRequested();
-        report(new("接続中", "SumiMic 仮想マイクを Windows に接続しています。"));
-        using var attach = Process.Start(Command(server)) ?? throw new IOException("USBip を起動できませんでした。");
+        report(new(Tr("Connecting"), Tr("ConnectingWindows")));
+        using var attach = Process.Start(Command(server)) ?? throw new IOException(Tr("StartUsbFailed"));
         long start = Environment.TickCount64;
         try
         {
             while (!attach.WaitForExit(75))
             {
                 stop.ThrowIfCancellationRequested();
-                if (Environment.TickCount64 - start > 15000) throw new TimeoutException("USBip の接続がタイムアウトしました。");
+                if (Environment.TickCount64 - start > 15000) throw new TimeoutException(Tr("UsbTimeout"));
             }
             stop.ThrowIfCancellationRequested();
             if (attach.ExitCode != 0)
-                throw new IOException("USBip の接続に失敗しました。ドライバーの導入状況と再起動の要否を確認してください。");
+                throw new IOException(Tr("ConnectFailed"));
             while (Environment.TickCount64 - start < 25000)
             {
                 stop.ThrowIfCancellationRequested();
-                if (server.Error != null) throw new IOException("仮想マイクの接続が切れました。USBip の状態を確認してください。");
+                if (server.Error != null) throw new IOException(Tr("UsbLost"));
                 if (server.Connected && Find(manager, server.Identity) is string name) return name;
                 stop.WaitHandle.WaitOne(150);
             }
-            throw new TimeoutException("Windows に SumiMic マイクが見つかりません。録音デバイスと USBip を確認してください。");
+            throw new TimeoutException(Tr("NoSumiMic"));
         }
         finally
         {

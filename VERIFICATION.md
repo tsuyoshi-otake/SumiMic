@@ -1,3 +1,30 @@
+<a id="languages-014"></a>
+
+# SumiMic 0.7.14 テスト版の GPU 自動選択と表示言語
+
+## GPU の自動選択
+
+- [GPU 判定](src/Windows/GpuSupport.cs) は Windows の標準アダプターを対象にします。ソフトウェアアダプターを除き、Direct3D 12 と同梱の DirectML でデバイスを作成できるかを調べます。成功時もモデルが実際に GPU を使うかは、推論開始時の処理の割り当てで判定します。
+- 模擬デバイスで、GPU 対応時は初回と自動再開で GPU を優先し、非対応時は CPU になることを確認しました。セットアップの試聴には同じ選択が適用され、声の登録と無音の仮想マイク接続では GPU を要求しません。手動選択済みなら検出処理を呼び出さないこともテストしています。
+- GPU のない Wine 環境で x64 用の判定処理を実行し、CPU を選んで設定には書き込まないことを確認しました。テスト用レジストリで GPU のオン・オフと表示言語の保存・自動への復帰を確認しました。Linux での CPU への切り替え試験では標準と多人数AI、40・80・160 ms の全条件で、CPU 専用の処理と出力が一致しました。
+- 物理 GPU での初期化成功、速度、CPU 負荷の変化は未測定です。[画面例](docs/SumiMic-gpu.png) は模擬デバイスの表示です。
+
+## 画面と言語の切り替え
+
+- Linux x64 で Avalonia のヘッドレステストを実施しました。日本語、英語、中国語（簡体字）、韓国語、スペイン語、ベトナム語、タイ語、フランス語、ドイツ語、ロシア語の順に [設定](docs/SumiMic-settings.png) から選択し、メイン画面、設定、声の登録を描画しました。登録ボタンを押す前に録音を開始しないことも確認しました。
+- アプリの293項目とセットアップの42項目について、各言語のキーと書式指定を照合しました。「自動」の言語選択、未対応時の英語表示、手動指定の優先順位をテストしました。機器名は Windows から取得した表記を使います。
+- 模擬マイクでフィルターを無効にして使用中に表示言語を変え、入力の開始回数が1回のままで、フィルターと再開用の設定が維持されることを確認しました。設定の変更後も処理単位、重なり対策、出力機器を表示します。
+- メイン画面、設定、接続手順、声の登録、更新確認でサイズ変更と最大化を無効にしました。メイン画面は最小化できます。作業領域を640 × 575に制限したテストでは、624 × 520のウィンドウで内容をスクロールでき、下部のマイク操作が残ります。
+
+## 更新と音声処理
+
+- リポジトリ名の変更前後で GitHub のリポジトリ ID は 1516492364 でした。ID で取得した最新の正式リリース v0.7.9 のデータから、新名の配布 URL をこの版の更新処理で読み取れることを確認しました。旧名、新名、別の所有者、似た別名、追加のクエリ、ファイルサイズと SHA-256 の照合もテストしました。旧版の更新機能は旧名の URL と完全一致するかを確認するため、改名後はインストーラーによる手動更新を推奨します。
+- Linux x64 の合成信号テストでは SSE2、AVX2、AVX-512 の ONNX 出力と自動音量調整の結果がビット単位で一致しました。USB の待機と再接続、フィルターの切り替え、GPU が使えない場合の CPU 処理も確認しました。
+- Windows x64 用にアプリを再ビルドし、v0.7.13 と同一の音声モデル7ファイル、ネイティブライブラリ、USBip を使用しました。インストーラーとアンインストーラーの両方に10言語を組み込みました。同じ NSIS の言語定義を使った検査用プログラムを Wine で実行し、10言語のタイトル、共有 ID の注意事項とトレイの案内を照合しました。
+- Wine で v0.7.13 から v0.7.14 に上書きし、41ファイルすべてが配布用パッケージと一致することを確認しました。ベトナム語の設定値、GPU のオン、話者モデル、自動再開のオフ、USB ID、テーマ、模擬の声ファイルとショートカットを確認しました。アンインストールでは GPU と言語の設定が削除され、テスト用に置いたユーザーファイルは残りました。
+
+Windows 実機での各言語の表示、各言語の母語話者による翻訳の確認、USBip ドライバーの導入、物理マイクを使った Teams と Discord の通話は未確認です。
+
 <a id="gpu-013"></a>
 
 # SumiMic 0.7.13 テスト版の GPU 対応
@@ -182,7 +209,7 @@ Wine のテスト環境で v0.7.9 から上書きし、声の保存ファイル�
 - [画面の検査](checks-ui/Program.cs) では、模擬マイクでの連続変更、再検出、フィルターなしでのミュート再開、更新の確認・保留・再起動を検証しました。更新のテストには模擬の公開情報とインストーラーを使い、ダウンロード途中に別の送信を始めると自動で再起動しないことを確認しました。
 - Linux x64 で Win64 の機械語を比較し、SSE2、AVX2、AVX-512 の出力が一致しました。USBip の実機接続、通話アプリのデバイス選択、切り替え時の体感遅延、Teams や Discord の実通話は未検証です。
 
-[前版の Windows 測定](https://github.com/tsuyoshi-otake/SumiMic/actions/runs/52551950363) では4論理CPU、AVX2、合成入力で v0.7.8 の多人数AI（80 ms）は音声1秒あたり CPU 0.6641秒、テストプロセスの処理時メモリは137.6 MiBでした（各3回の中央値）。CPU は4論理CPU全体の約16.6%に相当し、画面や音声デバイスの処理を含みません。フィルターなしで起動した場合と、AI を使ってからオフにした場合では、ランタイムに残るメモリが異なります。
+[前版の Windows 測定](https://github.com/tsuyoshi-otake/sumi-mic/actions/runs/52551950363) では4論理CPU、AVX2、合成入力で v0.7.8 の多人数AI（80 ms）は音声1秒あたり CPU 0.6641秒、テストプロセスの処理時メモリは137.6 MiBでした（各3回の中央値）。CPU は4論理CPU全体の約16.6%に相当し、画面や音声デバイスの処理を含みません。フィルターなしで起動した場合と、AI を使ってからオフにした場合では、ランタイムに残るメモリが異なります。
 
 <a id="resources"></a>
 
@@ -403,7 +430,7 @@ python scripts/overlap.py report build/voices
 
 # SumiMic 0.7.1 の動作確認
 
-[待機中](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.1/docs/SumiMic.png)、[送信中](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.1/docs/SumiMic-voice.png)、[両方オン](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.1/docs/SumiMic-both.png)、[声の登録](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.1/docs/SumiMic-register.png)、[設定](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.1/docs/SumiMic-settings.png) を模擬デバイスと Avalonia のヘッドレス環境で描画しました。[テーマ切り替えテスト](checks-ui/Program.cs) では画面を開いたまま背景、選択中のモード、主要ボタン、メッセージ、入力メーターの色が切り替わることを確認しました。ライトモードの画面は変更前と一致し、ダークモードに戻すと最初の画面と一致しました。
+[待機中](https://github.com/tsuyoshi-otake/sumi-mic/blob/v0.7.1/docs/SumiMic.png)、[送信中](https://github.com/tsuyoshi-otake/sumi-mic/blob/v0.7.1/docs/SumiMic-voice.png)、[両方オン](https://github.com/tsuyoshi-otake/sumi-mic/blob/v0.7.1/docs/SumiMic-both.png)、[声の登録](https://github.com/tsuyoshi-otake/sumi-mic/blob/v0.7.1/docs/SumiMic-register.png)、[設定](https://github.com/tsuyoshi-otake/sumi-mic/blob/v0.7.1/docs/SumiMic-settings.png) を模擬デバイスと Avalonia のヘッドレス環境で描画しました。[テーマ切り替えテスト](checks-ui/Program.cs) では画面を開いたまま背景、選択中のモード、主要ボタン、メッセージ、入力メーターの色が切り替わることを確認しました。ライトモードの画面は変更前と一致し、ダークモードに戻すと最初の画面と一致しました。
 
 Wine のテスト環境で v0.7.0 から v0.7.1 への本体の上書き導入を確認しました。テーマ設定、USB ID、録音ファイルに見立てたテストデータが残り、導入済みの29ファイルは対応する ZIP の内容と一致しました。USBip ドライバーは導入していません。音声処理の7設定について、再変換した ORT モデルと計測用モデルに同じ日本語音声を入力し、各115,200サンプルとピーク値、音量補正量が一致しました。
 
@@ -434,8 +461,8 @@ Wine のテスト環境で v0.7.0 から v0.7.1 への本体の上書き導入�
 
 # SumiMic 0.7.0 の動作確認
 
-- [2つのモデルの同時使用](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.0/docs/SumiMic-both.png) では、40・80・160 ms の各設定で VoxLock の出力を DPDFNet2 に渡し、最後に自動音量調整を行う参照処理とサンプル単位で照合しました。入力と出力に同じバッファーを使う場合も一致しました。SSE2、AVX2、AVX-512 で Windows DLL と同じ機械語を経由するテストが通りました。分離性能や通話遅延は音源・端末ごとに変わります。
-- [登録画面](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.7.0/docs/SumiMic-register.png) は Avalonia のヘッドレステストで、マイク選択、明示操作による録音、ローカル試聴、録り直し、登録を変更しないスキップ、保存と復元、削除を確認しました。音声入力と保存先はテスト用です。初期テーマ、テーマ切り替え、既定モード、両方オンでの試聴と送信も確認しました。
+- [2つのモデルの同時使用](https://github.com/tsuyoshi-otake/sumi-mic/blob/v0.7.0/docs/SumiMic-both.png) では、40・80・160 ms の各設定で VoxLock の出力を DPDFNet2 に渡し、最後に自動音量調整を行う参照処理とサンプル単位で照合しました。入力と出力に同じバッファーを使う場合も一致しました。SSE2、AVX2、AVX-512 で Windows DLL と同じ機械語を経由するテストが通りました。分離性能や通話遅延は音源・端末ごとに変わります。
+- [登録画面](https://github.com/tsuyoshi-otake/sumi-mic/blob/v0.7.0/docs/SumiMic-register.png) は Avalonia のヘッドレステストで、マイク選択、明示操作による録音、ローカル試聴、録り直し、登録を変更しないスキップ、保存と復元、削除を確認しました。音声入力と保存先はテスト用です。初期テーマ、テーマ切り替え、既定モード、両方オンでの試聴と送信も確認しました。
 - USBip と ID が揃う場合だけ起動時に接続すること、接続時には入力を開く要求を出さないこと、認識された名前の表示、接続失敗と再試行、既存ケーブルを選んだ場合を模擬しました。USB/IP ホストのテストでは送信前と停止後が無音でした。
 - テスト用の EXE を含む NSIS セットアップを Wine で実行し、USBip の初期選択、共有 ID の確認、カスタム ID の保持、本体のみの選択、登録画面の呼び出し、デスクトップのショートカットを確認しました。更新時は登録とドライバーを起動せず、設定を引き継いで通常画面またはトレイで再起動する引数を確認しました。アンインストールでは保存データ・スタートアップ・ショートカットを削除し、利用者が追加したファイルを残しました。
 - アップデートでは最新版との比較、正式版だけを受け付ける処理、URL、サイズ、SHA-256 の照合をテストしました。公開中の GitHub Releases API からもバージョン情報を取得できました。
@@ -464,11 +491,11 @@ Windows x64 版は USBip-win2 0.9.8.1 を使います。仮想マイクの識別
 
 ## 仮想マイクと画面
 
-- [USB ID の設定画面](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.6.0/docs/SumiMic-usb-id.png) では、個人テストの確認を入れる前に初期候補で先に進めないこと、16進数以外の入力を拒否することを確認しました。別の値の保存と再インストール時の復元は、実機への接続を行わないテスト用インストーラーと Wine のレジストリで検査しました。
+- [USB ID の設定画面](https://github.com/tsuyoshi-otake/sumi-mic/blob/v0.6.0/docs/SumiMic-usb-id.png) では、個人テストの確認を入れる前に初期候補で先に進めないこと、16進数以外の入力を拒否することを確認しました。別の値の保存と再インストール時の復元は、実機への接続を行わないテスト用インストーラーと Wine のレジストリで検査しました。
 - アプリ内で ID 未設定時の試聴、ID の入力・正規化・消去を模擬テストしました。模擬 USB/IP の接続応答、USB デバイス記述子、Windows 用の機器判定のそれぞれに指定した VID と PID が使われることを確認しました。
 
-- [操作画面](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.6.0/docs/SumiMic.png) と [送信中の表示](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.6.0/docs/SumiMic-voice.png) は、Avalonia のヘッドレス環境と模擬端末で確認しました。仮想マイクが未導入の状態、USBip 選択、案内、試聴、声の登録、送信停止、音量調整、終了のテストが通りました。
-- [インストール画面](https://github.com/tsuyoshi-otake/SumiMic/blob/v0.6.0/docs/SumiMic-setup.png) は Wine 10 と仮想ディスプレイ上で確認しました。初期状態は本体のみです。仮想マイクを選択したテストでは、再起動要求を模擬するプログラムを使い、案内が出ることを確認しました。自動再起動は行いません。
+- [操作画面](https://github.com/tsuyoshi-otake/sumi-mic/blob/v0.6.0/docs/SumiMic.png) と [送信中の表示](https://github.com/tsuyoshi-otake/sumi-mic/blob/v0.6.0/docs/SumiMic-voice.png) は、Avalonia のヘッドレス環境と模擬端末で確認しました。仮想マイクが未導入の状態、USBip 選択、案内、試聴、声の登録、送信停止、音量調整、終了のテストが通りました。
+- [インストール画面](https://github.com/tsuyoshi-otake/sumi-mic/blob/v0.6.0/docs/SumiMic-setup.png) は Wine 10 と仮想ディスプレイ上で確認しました。初期状態は本体のみです。仮想マイクを選択したテストでは、再起動要求を模擬するプログラムを使い、案内が出ることを確認しました。自動再起動は行いません。
 - Linux x64 上で Windows 向け DLL と同じ音声処理の機械語を検査しました。模擬 USB/IP ホストからの接続、USB Audio の記述子、48 kHz PCM、消音、停止、切断のテストが通りました。SSE2、AVX2、AVX-512 の実行結果は両モデルでビット単位で一致しました。
 
 ## Windows パッケージ

@@ -17,15 +17,15 @@ public sealed partial class MainWindow
 
     internal void EnableDesktop(bool background)
     {
-        var show = new NativeMenuItem("SumiMic を開く");
-        _stop = new NativeMenuItem("送信を停止") { IsEnabled = false };
-        var exit = new NativeMenuItem("終了");
+        var show = new NativeMenuItem(Tr("Open"));
+        _stop = new NativeMenuItem(Tr("MicOff")) { IsEnabled = false };
+        var exit = new NativeMenuItem(Tr("Exit"));
         show.Click += (_, _) => RestoreWindow();
         _stop.Click += (_, _) => { if (_current != null && _job == Job.Stream) Cancel(); };
         exit.Click += (_, _) => ExitApp();
         _tray = new TrayIcon
         {
-            Icon = Icon, ToolTipText = "SumiMic　待機中", IsVisible = true,
+            Icon = Icon, ToolTipText = Tr("TrayReady"), IsVisible = true,
             Menu = new NativeMenu { Items = { show, _stop, new NativeMenuItemSeparator(), exit } }
         };
         _tray.Clicked += (_, _) => RestoreWindow();
@@ -56,7 +56,7 @@ public sealed partial class MainWindow
     private void UpdateTray(string status)
     {
         if (_tray == null) return;
-        _tray.ToolTipText = "SumiMic　" + status;
+        _tray.ToolTipText = Tr("TrayPrefix") + status;
         _stop!.IsEnabled = _current != null && _job == Job.Stream && !_current.IsCancellationRequested;
     }
 
@@ -101,6 +101,7 @@ public sealed partial class MainWindow
         {
             _settings = new PreferencesWindow { Icon = Icon };
             _settings.ResumeChanged += ResumeChanged;
+            _settings.LanguageChanged += RefreshLanguage;
             await _settings.ShowDialog(this);
         }
         finally { _dialog = false; _settings = null; }
@@ -121,11 +122,11 @@ public sealed partial class MainWindow
     {
         var prompt = new Window
         {
-            Title = "SumiMic の更新", Icon = Icon, Width = 410, SizeToContent = SizeToContent.Height,
-            CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner
+            Title = Tr("UpdateTitle"), Icon = Icon, Width = 450, SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
-        var later = new Button { Name = "Later", Content = "あとで", IsCancel = true };
-        var install = new Button { Name = "Install", Content = "更新して再起動", Classes = { "primary" } };
+        var later = new Button { Name = "Later", Content = Tr("Later"), IsCancel = true };
+        var install = new Button { Name = "Install", Content = Tr("Restart"), Classes = { "primary" } };
         later.Click += (_, _) => prompt.Close(false);
         install.Click += (_, _) => prompt.Close(true);
         prompt.Content = new StackPanel
@@ -133,12 +134,12 @@ public sealed partial class MainWindow
             Margin = new Thickness(22), Spacing = 14,
             Children =
             {
-                new TextBlock { Text = $"SumiMic {version} に更新しますか？", FontSize = 17, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = Tr("AskUpdate", version), TextWrapping = TextWrapping.Wrap, FontSize = 17, FontWeight = FontWeight.SemiBold },
                 new TextBlock
                 {
                     TextWrapping = TextWrapping.Wrap,
-                    Text = "ダウンロード中も送信を続けます。更新のために再起動すると、仮想マイクが一時的に切断されます。通話アプリのマイクをミュートしてください。"
-                        + (_resumeEnabled ? "自動再開がオンの場合、同じ設定で送信を再開します。" : "更新後は手動で送信を再開してください。")
+                    Text = Tr("UpdateLive")
+                        + " " + (_resumeEnabled ? Tr("UpdateResume") : Tr("UpdateManual"))
                 },
                 new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
                     Spacing = 10, Children = { later, install } }
@@ -155,7 +156,7 @@ public sealed partial class MainWindow
         if (manual && (_loading || _dialog || (_current != null && !Streaming))) return;
         _updating = true;
         UpdateNow.IsEnabled = false;
-        if (manual) NotifyUser("GitHub で最新バージョンを確認しています。");
+        if (manual) NotifyUser(Tr("UpdateChecking"));
         try
         {
             var token = _lifetime.Token;
@@ -165,12 +166,12 @@ public sealed partial class MainWindow
             UpdateNow.Classes.Set("chosen", _updateAvailable);
             if (asset == null)
             {
-                if (manual) NotifyUser($"最新版を使用しています。SumiMic {ReleaseUpdater.Current}");
+                if (manual) NotifyUser(Tr("UpToDate", ReleaseUpdater.Current));
                 return;
             }
             if (_sample != null && !_saved)
             {
-                NotifyUser($"SumiMic {asset.Version} が利用できます。更新前に、一時登録した声を保存または削除してください。");
+                NotifyUser(Tr("SaveBeforeUpdate", asset.Version));
                 return;
             }
             // Consent applies only to this live send. Starting a different one
@@ -181,31 +182,31 @@ public sealed partial class MainWindow
                 (manual || (!IsVisible && DesktopSettings.Read("CheckUpdates", true) && DesktopSettings.Read("AutoInstall")));
             if (!CanApply())
             {
-                NotifyUser($"SumiMic {asset.Version} が利用できます。「アップデート」から更新できます。");
+                NotifyUser(Tr("Available", asset.Version));
                 return;
             }
             if (approved != null && !await ConfirmLiveUpdate(asset.Version))
             {
-                NotifyUser("更新を見送りました。「アップデート」からいつでも更新できます。");
+                NotifyUser(Tr("Postponed"));
                 return;
             }
             if (!CanApply()) throw new InvalidOperationException();
             var progress = new Progress<int>(n =>
             {
-                if (_updating) NotifyUser($"SumiMic {asset.Version} をダウンロード中　{n}%　確認後にアプリを再起動します。");
+                if (_updating) NotifyUser(Tr("Download", asset.Version, n));
             });
             await InstallRelease(asset, progress, CanApply, !IsVisible, token);
             ExitApp();
         }
         catch (InvalidOperationException)
         {
-            NotifyUser("音声の状態が変わったため更新を保留しました。もう一度お試しください。");
+            NotifyUser(Tr("UpdateChanged"));
         }
         catch (Exception ex)
         {
             if (manual || _updateAvailable) NotifyUser(ex is InvalidDataException
-                ? "更新ファイルの取得先または SHA-256 を確認できないため、更新を中止しました。"
-                : "更新できませんでした。ネットワークと空き容量を確認して再度お試しください。");
+                ? Tr("UpdateInvalid")
+                : Tr("UpdateFailed"));
         }
         finally
         {

@@ -81,7 +81,7 @@ internal sealed class LocalMic : IDisposable
         {
             WriteInt32BigEndian(reply[4..], 1);
             stream.Write(reply[..8]);
-            throw new InvalidDataException("仮想マイクの接続要求が一致しません。");
+            throw new InvalidDataException(Tr("WrongMic"));
         }
         Encoding.ASCII.GetBytes("/sys/devices/virtual/usb1/" + BusId, reply[8..264]);
         WriteInt32BigEndian(reply[296..], 1); // bus

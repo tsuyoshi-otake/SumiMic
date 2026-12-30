@@ -21,7 +21,7 @@ internal sealed unsafe class Dsp
     {
         DspMode mode = requested == DspMode.Auto ? DspSupport.Best : requested;
         if (!DspSupport.Supports(mode))
-            throw new PlatformNotSupportedException("この CPU または OS で使用できない命令セットです。");
+            throw new PlatformNotSupportedException(Tr("UnsupportedDsp"));
         return mode switch
         {
             DspMode.Avx512 => Wide.Value,

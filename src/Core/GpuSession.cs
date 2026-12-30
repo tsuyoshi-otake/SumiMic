@@ -49,7 +49,7 @@ internal sealed unsafe class GpuSession : IDisposable
             if (_lib.Open(_handle, _lib.Api, _lib.Append, path) != 0) return;
         }
         Dispose();
-        throw new InvalidOperationException("DirectML で話者分離を開始できません。");
+        throw new InvalidOperationException(Tr("DmlStart"));
     }
 
     internal sealed class Binding : IDisposable
@@ -77,7 +77,7 @@ internal sealed unsafe class GpuSession : IDisposable
                     fixed (nint* slot = &_tensors[i])
                         if (device._lib.Tensor(device._handle, p, (nuint)data.Length * sizeof(float),
                                 dims, (nuint)shape.Length, slot) == 0)
-                            throw new InvalidOperationException("DirectML の入出力を準備できません。");
+                            throw new InvalidOperationException(Tr("DmlIo"));
                 }
             }
             catch { Dispose(); throw; }

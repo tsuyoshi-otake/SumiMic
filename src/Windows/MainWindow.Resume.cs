@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         }
         catch (Exception)
         {
-            NotifyUser("前回の送信設定を読み込めないため、自動再開を見送りました。");
+            NotifyUser(Tr("ResumeUnreadable"));
             return null;
         }
     }
@@ -82,10 +82,10 @@ public sealed partial class MainWindow
                 try { DesktopSettings.Write("ResumeSending", false); }
                 catch (Exception) { }
                 _resumeEnabled = false;
-                NotifyUser("送信設定を消去できませんでした。次回起動前にマイクをミュートしてください。");
+                NotifyUser(Tr("ResumeNotCleared"));
                 return;
             }
-            NotifyUser("送信状態を保存できなかったため、次回は手動で送信してください。");
+            NotifyUser(Tr("ResumeNotSaved"));
         }
     }
 
@@ -106,9 +106,9 @@ public sealed partial class MainWindow
     {
         ResumeHint.IsVisible = _resumeEnabled && (_current == null || _job == Job.Stream);
         ResumeHint.Text = _voice && !_saved
-            ? "自動再開には、登録した声をこの PC に保存してください。"
-            : !_voice && !_noise ? "送信したまま終了すると、次回もフィルターなしで自動再開します。"
-            : _resuming && _sending ? "前回の送信を再開しました。「送信を停止」で次回もオフになります。"
-            : "送信したまま終了すると、次の起動時に自動で送信を再開します。";
+            ? Tr("ResumeSaveVoice")
+            : !_voice && !_noise ? Tr("ResumeRaw")
+            : _resuming && _sending ? Tr("Resumed")
+            : Tr("ResumeOn");
     }
 }

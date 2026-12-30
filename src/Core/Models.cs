@@ -298,7 +298,7 @@ public static class VoiceSample
     // samples with almost no activity or sustained hard clipping.
     public static float[] Prepare(ReadOnlySpan<float> capture, DspMode mode = DspMode.Auto)
     {
-        if (capture.Length != Count) throw new ArgumentException("録音は4秒必要です。");
+        if (capture.Length != Count) throw new ArgumentException(Tr("NeedFour"));
         var speech = new float[Count / 3];
         new Converter3(Count, Dsp.Get(mode)).Down(capture, speech);
         try
@@ -309,7 +309,7 @@ public static class VoiceSample
             for (int i = 0; i < speech.Length; i++)
             {
                 double s = speech[i];
-                if (!double.IsFinite(s)) throw new InvalidDataException("マイクの音を取得できませんでした。");
+                if (!double.IsFinite(s)) throw new InvalidDataException(Tr("CaptureFailed"));
                 if (Math.Abs(s) > .99) clipped++;
                 e[1 + i / 160] += s * s;
             }
@@ -323,9 +323,9 @@ public static class VoiceSample
                     start = (i-300) * 160;
                 }
             }
-            if (clipped > 300) throw new InvalidDataException("音が大きすぎます。マイクから少し離れてください。");
+            if (clipped > 300) throw new InvalidDataException(Tr("TooLoud"));
             if (active < 100 || max / 48000 < .00001)
-                throw new InvalidDataException("声が小さいか短すぎます。4秒間続けて話してください。");
+                throw new InvalidDataException(Tr("TooQuiet"));
             return speech.AsSpan(start, 48000).ToArray();
         }
         finally { Array.Clear(speech); }

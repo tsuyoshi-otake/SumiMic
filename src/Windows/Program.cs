@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -38,7 +39,21 @@ public sealed partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        Localization.Apply(DesktopSettings.ReadLanguage());
+        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
+        {
+            if (window.SizeToContent == SizeToContent.Manual && window.Screens.ScreenFromWindow(window) is { } screen)
+                FitToWorkArea(window, screen.WorkingArea.Size.ToSize(screen.Scaling));
+        });
         RequestedThemeVariant = DesktopSettings.Read("Light") ? ThemeVariant.Light : ThemeVariant.Dark;
+    }
+
+    // The window frame is fixed, but the scrollable content can be shorter
+    // on a small display. Reserve space for the Windows borders and title bar.
+    internal static void FitToWorkArea(Window window, Size area)
+    {
+        window.Width = Math.Min(window.Width, Math.Max(window.MinWidth, area.Width - 16));
+        window.Height = Math.Min(window.Height, Math.Max(window.MinHeight, area.Height - 55));
     }
 
     public override void OnFrameworkInitializationCompleted()

@@ -85,11 +85,11 @@ internal static class DriverSetup
 
     internal static string Message(Result result) => result switch
     {
-        Result.Ready => "USBip を確認しました。USB ID を保存して画面を閉じると、無音のマイクを接続します。",
-        Result.Restart => "USBip を導入しました。作業を保存して Windows を再起動してください。",
-        Result.Cancelled => "仮想マイクの追加をキャンセルしました。試聴はそのまま使えます。",
-        Result.Existing => "既存の USBip を検出したため変更していません。標準の場所にクライアントがあるか確認してください。",
-        Result.BadFile => "付属の USBip が見つからないか公式版と一致しません。入手元と展開したファイルを確認してください。",
-        _ => "USBip の導入を確認できません。Windows のインストール状況と管理者権限を確認してください。"
+        Result.Ready => Tr("UsbReady"),
+        Result.Restart => Tr("UsbRestart"),
+        Result.Cancelled => Tr("UsbCanceled"),
+        Result.Existing => Tr("UsbExisting"),
+        Result.BadFile => Tr("UsbInvalid"),
+        _ => Tr("UsbFailed")
     };
 }

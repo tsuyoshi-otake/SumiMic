@@ -25,7 +25,7 @@ public static class DspSupport
         DspMode.Sse2 => "SSE2",
         DspMode.Avx2 => "AVX2",
         DspMode.Avx512 => "AVX-512",
-        DspMode.Auto => $"自動 ({Name(Best)})",
+        DspMode.Auto => Tr("AutoDsp", Name(Best)),
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };
 }

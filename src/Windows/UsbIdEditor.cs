@@ -12,15 +12,15 @@ internal sealed class UsbIdEditor : StackPanel
 {
     internal readonly TextBox Vid = new() { Watermark = "VID", Width = 86 };
     internal readonly TextBox Pid = new() { Watermark = "PID", Width = 86 };
-    internal readonly Button Save = new() { Content = "保存" };
-    internal readonly Button Clear = new() { Content = "設定を消去" };
+    internal readonly Button Save = new() { Content = Tr("Save") };
+    internal readonly Button Clear = new() { Content = Tr("Clear") };
     internal readonly TextBlock Status = new() { TextWrapping = TextWrapping.Wrap };
 
     internal UsbIdEditor(IAudio audio)
     {
         Spacing = 6;
-        AutomationProperties.SetName(Vid, "ベンダー ID（VID）");
-        AutomationProperties.SetName(Pid, "製品 ID（PID）");
+        AutomationProperties.SetName(Vid, Tr("Vid"));
+        AutomationProperties.SetName(Pid, Tr("Pid"));
         Children.Add(new WrapPanel
         {
             Orientation = Orientation.Horizontal,
@@ -33,8 +33,8 @@ internal sealed class UsbIdEditor : StackPanel
             Vid.Text = audio.Identity?.Vid.ToString("X4") ?? "";
             Pid.Text = audio.Identity?.Pid.ToString("X4") ?? "";
             Clear.IsEnabled = audio.Identity != null;
-            Status.Text = audio.Identity == null ? "未設定です。声の登録と試聴には USB ID は不要です。"
-                : $"保存済みの USB ID　{audio.Identity}";
+            Status.Text = audio.Identity == null ? Tr("Unset")
+                : Tr("SavedId", audio.Identity);
         }
 
         void Apply(UsbIdentity? value)
@@ -46,14 +46,14 @@ internal sealed class UsbIdEditor : StackPanel
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
             {
-                Status.Text = "USB ID を保存できませんでした。ユーザー設定の書き込み権限を確認してください。";
+                Status.Text = Tr("IdSaveFailed");
             }
         }
 
         Save.Click += (_, _) =>
         {
             if (UsbIdentity.Parse($"{Vid.Text}:{Pid.Text}") is { } identity) Apply(identity);
-            else Status.Text = "0～9、A～F で各4桁を入力してください。VID の 0000 と FFFF は使えません。";
+            else Status.Text = Tr("IdInvalid");
         };
         Clear.Click += (_, _) => Apply(null);
         ShowCurrent();

@@ -96,6 +96,10 @@
         <ColorPaletteResources x:Key="Dark" Accent="#DAD8D5"/>
       </FluentTheme.Palettes>
     </FluentTheme>
+    <Style Selector=":is(Window)">
+      <Setter Property="CanResize" Value="False"/>
+      <Setter Property="CanMaximize" Value="False"/>
+    </Style>
     <Style Selector="Window">
       <Setter Property="Background" Value="{DynamicResource Canvas}"/>
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>

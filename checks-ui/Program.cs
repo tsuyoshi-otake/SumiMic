@@ -37,10 +37,19 @@ if (args is ["--check-setup", var file])
 AppBuilder.Configure<App>().UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
     .SetupWithoutStarting();
+Localization.Apply("ja");
+Assert(Localization.Resolve(null, new("vi-VN")) == "vi" &&
+    Localization.Resolve("invalid", new("zh-CN")) == "zh" &&
+    Localization.Resolve("", new("it-IT")) == "en" &&
+    Localization.Resolve("de", new("fr-FR")) == "de", "system language, fallback and manual selection");
 
 static void Assert(bool ok, string why)
 {
     if (!ok) throw new Exception(why);
+}
+static void AssertFixed(Window window)
+{
+    Assert(!window.CanResize && !window.CanMaximize, $"fixed size: {window.Title}");
 }
 static void Until(Func<bool> condition)
 {
@@ -52,6 +61,10 @@ static void Until(Func<bool> condition)
     }
     throw new TimeoutException("UI did not settle");
 }
+Assert(DesktopSettings.ResolveGpu(null, () => true) && !DesktopSettings.ResolveGpu(null, () => false)
+    && !DesktopSettings.ResolveGpu(0, () => throw new Exception("opt-out probed GPU"))
+    && DesktopSettings.ResolveGpu(1, () => throw new Exception("opt-in probed GPU"))
+    && !DesktopSettings.ResolveGpu("1", () => false), "GPU default follows support and preserves saved choices");
 Assert(WindowsAudio.IsCable("CABLE Input (VB-Audio Virtual Cable)") &&
        !WindowsAudio.IsCable("ヘッドホン (Realtek Audio)") &&
        !WindowsAudio.IsCable("Virtual Cable"), "cable filter");
@@ -90,7 +103,16 @@ Assert(!preview.IsEnabled && start.Content?.ToString() == "声を4秒登録" &&
 Assert(Find<ComboBox>("Separation").SelectedIndex == 0 &&
     Find<TextBlock>("VoiceModel").Text == "VoxLock v2" && Find<TextBlock>("VoiceDescription").Text!.Contains("登録した声") &&
     Find<Grid>("VoiceGuide").IsVisible && !Find<Grid>("NoiseGuide").IsVisible, "standard explanation before enrollment");
+AssertFixed(w);
+Assert(w.CanMinimize, "minimize remains available");
 Shot("fresh");
+Click("Setup");
+Until(() => w.OwnedWindows.Any());
+var guide = w.OwnedWindows.Single();
+AssertFixed(guide);
+Assert(guide.Content is ScrollViewer, "fixed setup guide scrolls");
+guide.Close();
+Until(() => B("Refresh").IsEnabled && w.OwnedWindows.Count == 0);
 Click("VoiceMode");
 Assert(!Find<Border>("ModelDetails").IsVisible, "no stale guide in raw mode");
 Assert(preview.IsEnabled && !B("VoiceMode").Classes.Contains("chosen") &&
@@ -219,6 +241,7 @@ Assert(picker.IsEnabled && io.Last.Processing == expectedChoice, "live DSP");
 Assert(!preview.IsEnabled && B("VoiceMode").IsEnabled && Find<Slider>("Gain").IsEnabled, "live controls");
 Assert(Find<TextBlock>("Timing").Text!.Contains("/ 80 ms　再生待ち 65 ms"), "block budget and playback queue");
 Assert(agc.IsEnabled && io.Last.AutoLevel && Find<TextBlock>("AutoValue").Text!.Contains("dB"), "live correction");
+Assert(B("Start").Content?.ToString() == "マイクをオフにする", "mic off action");
 Shot("voice");
 focus.SelectedIndex = 2;
 Until(() => io.Last!.Separation == VoiceSeparation.MultiTalker && Find<TextBlock>("StateLabel").Text == "送信中");
@@ -227,7 +250,7 @@ Assert(Find<TextBlock>("VoiceModel").Text == "VoxLock Multi-talker" &&
     "explanation follows live switch");
 Shot("multi");
 var gpu = Find<CheckBox>("UseGpu");
-Assert(gpu.IsVisible && gpu.IsEnabled && gpu.IsChecked == false && !io.Last.UseGpu, "GPU is opt-in");
+Assert(gpu.IsVisible && gpu.IsEnabled && gpu.IsChecked == false && !io.Last.UseGpu, "CPU default on unsupported hardware");
 gpu.IsChecked = true;
 Until(() => io.Last!.UseGpu && Find<TextBlock>("StateLabel").Text == "送信中・GPU");
 Assert(io.Last!.Separation == VoiceSeparation.MultiTalker && io.Streams == 1, "live GPU selection preserves separator");
@@ -315,21 +338,22 @@ Assert(io.Connections == 1 && io.Last is { Job: Job.Connect, InputId: "", Output
     && !B("Start").IsEnabled && !B("Preview").IsEnabled, "silent startup with no physical microphone");
 w.Close();
 Until(() => !w.IsVisible);
-var wizardAudio = new FakeAudio();
+var wizardAudio = new FakeAudio { PreferGpu = true };
 var wizard = new VoiceSetup(wizardAudio, store);
 Button WizardButton(string name) => wizard.FindControl<Button>(name)!;
 wizard.Show();
 Until(() => WizardButton("Record").IsEnabled);
 Assert(wizardAudio.Last == null && !WizardButton("Keep").IsEnabled, "setup requires explicit record");
+AssertFixed(wizard);
 Shot("wizard", wizard);
 Assert(WizardButton("Record").Bounds.Right <= WizardButton("Listen").Bounds.Left &&
     WizardButton("Skip").Bounds.Right <= WizardButton("Keep").Bounds.Left, "setup actions do not overlap");
 Press(WizardButton("Record"));
 Until(() => WizardButton("Keep").IsEnabled);
-Assert(wizardAudio.Last is { Job: Job.Enroll, OutputId: null } && !store.Exists, "record is memory-only");
+Assert(wizardAudio.Last is { Job: Job.Enroll, OutputId: null, UseGpu: false } && !store.Exists, "record is memory-only");
 Press(WizardButton("Listen"));
 Until(() => WizardButton("Keep").IsEnabled);
-Assert(wizardAudio.Last is { Job: Job.Test, OutputId: null, Isolate: true, Compare:false,
+Assert(wizardAudio.Last is { Job: Job.Test, OutputId: null, Isolate: true, Compare:false, UseGpu: true,
     Separation:VoiceSeparation.Standard } && wizard.FindControl<TextBlock>("PreviewModel")!.Text!.Contains("VoxLock v2"),
     "one local standard preview in setup");
 var firstSample = wizardAudio.Last!.Voice!;
@@ -350,12 +374,21 @@ io.SetIdentity(mockId);
 w = new MainWindow(io, store);
 w.Show();
 Until(() => B("Preview").IsEnabled);
-Assert(B("Start").Content?.ToString() == "送信を開始" && io.Last?.Job == Job.Connect, "saved voice, never autostart speech");
+Assert(B("Start").Content?.ToString() == "マイクをオンにする" && io.Last?.Job == Job.Connect, "saved voice, never autostart speech");
 Shot("registered");
 Click("NoiseMode");
 Shot("both");
+App.FitToWorkArea(w, new Size(640, 575));
+Shot("compact");
+AssertFixed(w);
+Assert(w.Width == 624 && w.Height == 520 && B("Start").IsVisible &&
+    w.GetVisualDescendants().OfType<ScrollViewer>().Any(s => s.Extent.Height > s.Viewport.Height),
+    "smaller work area keeps controls and scrolls");
+w.Width = 668;
+w.Height = 900;
 var prefs = new PreferencesWindow();
 prefs.Show();
+AssertFixed(prefs);
 Shot("preferences", prefs);
 var dark = prefs.FindControl<CheckBox>("Dark")!;
 if (!OperatingSystem.IsWindows())
@@ -382,6 +415,48 @@ if (!OperatingSystem.IsWindows())
     Assert(Palette().SequenceEqual(charcoal), "all theme brushes restored");
 }
 prefs.Close();
+if (!OperatingSystem.IsWindows())
+{
+    // Exercise the real settings dialog without writing to a user's registry.
+    Click("Preferences");
+    Until(() => w.OwnedWindows.Any());
+    var dialog = (PreferencesWindow)w.OwnedWindows.Single();
+    var languages = dialog.FindControl<ComboBox>("LanguagePicker")!;
+    var reference = Messages.Load("ja");
+    Assert(languages.ItemCount == 11 && languages.SelectedIndex == 1, "auto and ten languages");
+    foreach (var (code, _) in Localization.Languages)
+    {
+        var strings = Messages.Load(code);
+        Assert(reference.Keys.ToHashSet().SetEquals(strings.Keys), "complete catalog " + code);
+        foreach (var (key, text) in strings)
+            Assert(!string.IsNullOrWhiteSpace(text) && System.Text.CompositeFormat.Parse(text).MinimumArgumentCount ==
+                System.Text.CompositeFormat.Parse(reference[key]).MinimumArgumentCount, code + " " + key);
+        languages.SelectedIndex = 1 + Array.FindIndex(Localization.Languages, x => x.Code == code);
+        Shot("prefs-" + code, dialog);
+        Shot("main-" + code);
+        var setupAudio = new FakeAudio();
+        var localizedWizard = new VoiceSetup(setupAudio, new MemoryVoice());
+        localizedWizard.Show();
+        Until(() => localizedWizard.FindControl<Button>("Record")!.IsEnabled);
+        Shot("wizard-" + code, localizedWizard);
+        Assert(localizedWizard.Title == strings["VoiceSetupTitle"] &&
+            localizedWizard.FindControl<Button>("Record")!.Content as string == strings["RecordVoice"]
+            && setupAudio.Last == null, "setup language and recording consent " + code);
+        localizedWizard.Close();
+        Assert(dialog.Title == strings["SettingsTitle"] && B("UpdateNow").Content as string == strings["Update"]
+            && B("Start").Content as string == strings["MicOn"] && Find<TextBlock>("Message").Text == strings["BothHint"]
+            && Find<ComboBox>("Cable").SelectedItem is Device { Id: UsbAudio.Id, NeedsSetup: false }
+            && Find<ComboBox>("Block").SelectionBoxItem as string == strings["StandardMs"]
+            && Find<ComboBox>("Separation").SelectionBoxItem as string == strings["NoOverlap"]
+            && Find<ComboBox>("SimdPicker").SelectedIndex == 0 && store.Exists, "language change " + code);
+    }
+    languages.SelectedIndex = 0;
+    Assert(Localization.Preference == "", "use Windows display language");
+    languages.SelectedIndex = 1;
+    dialog.Close();
+    Until(() => !w.OwnedWindows.Any());
+    Console.WriteLine("Ten UI languages, format strings, device selections and Windows fallback OK");
+}
 Click("Forget");
 Assert(!store.Exists && !B("Preview").IsEnabled, "delete persisted voice");
 w.Close();
@@ -393,9 +468,9 @@ Console.WriteLine("UI DSP selection, automatic levels, routing, offline preview,
 // or user preferences are needed for these checks.
 var memory = new MemoryResume();
 store.Save(new VoiceProfile("mic", Enumerable.Repeat(.12f, 48000).ToArray()));
-void Launch(bool cable = false, bool noInput = false, bool fail = false, bool preparing = false)
+void Launch(bool cable = false, bool noInput = false, bool fail = false, bool preparing = false, bool gpuReady = false)
 {
-    io = new FakeAudio { Installed = true, Cable = cable, NoInput = noInput, FailStream = fail, Preparing = preparing };
+    io = new FakeAudio { Installed = true, Cable = cable, NoInput = noInput, FailStream = fail, Preparing = preparing, PreferGpu = gpuReady };
     io.SetIdentity(mockId);
     w = new MainWindow(io, store, memory);
     w.Show();
@@ -407,8 +482,10 @@ void Quit()
     w.Close();
     Until(() => !w.IsVisible);
 }
-Launch();
+Launch(gpuReady: true);
 Until(Idle);
+Assert(Find<CheckBox>("UseGpu").IsChecked == true && io.Last is { UseGpu: false },
+    "GPU default on capable PC, silent connection never loads a voice model");
 Assert(memory.Last == null && io.Last?.Job == Job.Connect, "first run must be silent");
 Click("NoiseMode");
 Find<ComboBox>("Input").SelectedIndex = 0; // Non-default microphone
@@ -417,6 +494,7 @@ Find<ComboBox>("Separation").SelectedIndex = 2;
 Find<Slider>("Strength").Value = 55;
 Click("Start");
 Until(Live);
+Assert(io.Last is { UseGpu: true } && io.Streams == 1, "GPU selected before first stream");
 Assert(memory.Last is { InputId:"webcam", OutputId:UsbAudio.Id, Noise:true, Voice:true, BlockMs:160, MultiTalker:true, OverlapFocus:false },
     "remember confirmed stream immediately, before shutdown");
 Find<CheckBox>("AutoLevel").IsChecked = false;
@@ -445,8 +523,9 @@ foreach (string flag in new[] { "MultiTalker", "OverlapFocus", "Voice" })
 memory.Last = ResumeStore.Decode(JsonSerializer.SerializeToUtf8Bytes(legacy));
 Assert(memory.Last == sent, "migrate v0.7.6 mode without changing devices, mute or profile");
 Console.WriteLine("Retired selection, saved stream migration and invalid resume checks OK");
-Launch();
+Launch(gpuReady: true);
 Until(Live);
+Assert(io.Last is { UseGpu: true }, "GPU selected before automatic resume");
 Assert(io.Last is { Job:Job.Stream, InputId:"webcam", OutputId:UsbAudio.Id, ReduceNoise:true,
     Isolate:true, BlockMs:160, Strength:.55f, Gain:0, AutoLevel:false, Separation:VoiceSeparation.MultiTalker, Voice.Length:48000 }
     && Find<ComboBox>("Separation").SelectedIndex == 2 && io.Streams == 1,
@@ -617,6 +696,21 @@ Until(Live);
 Assert(io.Last is {Unfiltered:true, Voice:null} && memory.Last is {Unfiltered:true} && io.Streams == 1,
     "turn off both at once without stopping");
 Shot("unfiltered");
+if (!OperatingSystem.IsWindows())
+{
+    var activeRequest = io.Last;
+    Click("Preferences");
+    Until(() => w.OwnedWindows.Any());
+    var dialog = (PreferencesWindow)w.OwnedWindows.Single();
+    var languages = dialog.FindControl<ComboBox>("LanguagePicker")!;
+    languages.SelectedIndex = 2;
+    Until(() => B("Start").Content as string == "Turn mic off");
+    Assert(B("Bypass").Content as string == "Restore filters" && io.Streams == 1 && io.Last == activeRequest
+        && memory.Last is { Unfiltered: true }, "live language change preserves the mic and bypass");
+    languages.SelectedIndex = 1;
+    dialog.Close();
+    Until(() => !w.OwnedWindows.Any());
+}
 Click("Bypass");
 Until(Live);
 Assert(io.Last is {Isolate:true, ReduceNoise:true} && memory.Last is {Voice:true, Noise:true, Unfiltered:false},
@@ -649,6 +743,7 @@ void UpdateDecision(string name)
     Click("UpdateNow");
     Until(() => w.OwnedWindows.Any(x => x.Title == "SumiMic の更新"));
     var window = w.OwnedWindows.Single(x => x.Title == "SumiMic の更新");
+    AssertFixed(window);
     window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name)
         .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 }
@@ -681,6 +776,7 @@ sealed class MemoryResume : IResumeStore
 
 sealed class FakeAudio : IAudio
 {
+    public bool PreferGpu { get; init; }
     public bool Cable, Installed, FailConnect, NoInput, FailStream, Preparing;
     public int Connections, Streams;
     public volatile bool Disconnect;

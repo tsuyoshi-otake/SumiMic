@@ -42,6 +42,47 @@ internal static class DesktopSettings
         key.SetValue("VoiceSeparation", (int)value, RegistryValueKind.DWord);
     }
 
+    // Automatic detection is a default, not a saved preference. Explicit
+    // selections skip the probe, including a previous opt-out on capable PCs.
+    internal static bool ResolveGpu(object? stored, Func<bool> available) => stored switch
+    {
+        0 => false,
+        1 => true,
+        _ => available()
+    };
+
+    internal static bool ReadGpu()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        object? stored = null;
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(Key);
+            stored = key?.GetValue("UseGpu");
+        }
+        catch (Exception) { return false; }
+        return ResolveGpu(stored, () => GpuSupport.IsAvailable);
+    }
+
+    internal static string? ReadLanguage()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(Key);
+            return key?.GetValue("Language") as string;
+        }
+        catch (Exception) { return null; }
+    }
+
+    internal static void WriteLanguage(string code)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var key = Registry.CurrentUser.CreateSubKey(Key);
+        if (code.Length == 0) key.DeleteValue("Language", false);
+        else key.SetValue("Language", code, RegistryValueKind.String);
+    }
+
     internal static bool Read(string name, bool fallback = false)
     {
         if (!OperatingSystem.IsWindows()) return fallback;

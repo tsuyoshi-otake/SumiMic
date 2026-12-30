@@ -31,7 +31,7 @@ public sealed partial class MainWindow
             _selecting = true;
             try { Cable.SelectedItem = Cable.Items.OfType<Device>().First(d => d.Id == _live!.Current.OutputId); }
             finally { _selecting = false; }
-            NotifyUser("仮想マイクの準備が必要です。元の出力先で送信を続けます。");
+            NotifyUser(Tr("KeepRoute"));
             return;
         }
         if (Input.SelectedItem is not Device) return;
@@ -42,7 +42,7 @@ public sealed partial class MainWindow
         _activeStream = null;
         RememberStream();
         ReadyControls();
-        ShowStatus(new("切り替え中", "新しい設定の準備ができるまで、出力を一時的にミュートしています。"));
+        ShowStatus(new(Tr("Switching"), Tr("SwitchingHint")));
     }
 
     private async Task RefreshDevices()
@@ -58,7 +58,7 @@ public sealed partial class MainWindow
             var output = devices.Outputs.FirstOrDefault(d => d.Id == live.Current.OutputId && !d.NeedsSetup);
             if (input == null || output == null)
             {
-                NotifyUser("送信中の機器を再検出できませんでした。ほかの機器には切り替えていません。");
+                NotifyUser(Tr("RescanFailed"));
                 return;
             }
             _selecting = true;
@@ -66,7 +66,7 @@ public sealed partial class MainWindow
             Cable.ItemsSource = devices.Outputs;
             Input.SelectedItem = input;
             Cable.SelectedItem = output;
-            NotifyUser("デバイスを再検出しました。使用中のマイクと出力先は変わりません。");
+            NotifyUser(Tr("Rescanned"));
         }
         catch (Exception ex) { NotifyUser(Explain(ex)); }
         finally

@@ -22,18 +22,18 @@ public sealed partial class VoiceSetup : Window
         _audio = audio;
         _store = store;
         var (name, description) = ModelGuide.Voice(_separation);
-        PreviewModel.Text = $"試聴モデル　{name}　{description}";
+        PreviewModel.Text = Tr("PreviewModel", name, description);
         if (store.Exists)
         {
-            Skip.Content = "前の登録を残す";
-            Keep.Content = "保存済みの声を置き換える";
+            Skip.Content = Tr("KeepPrevious");
+            Keep.Content = Tr("OverwriteVoice");
         }
         Ready();
         Opened += async (_, _) => await Scan();
         Rescan.Click += async (_, _) => await Scan();
         Microphone.SelectionChanged += (_, _) =>
         {
-            if (!_scanning) { Clear(); Ready(); Hint.Text = "録音ボタンを押すまでマイクは使いません。"; }
+            if (!_scanning) { Clear(); Ready(); Hint.Text = Tr("MicPrivacy"); }
         };
         Record.Click += async (_, _) =>
         {
@@ -46,7 +46,7 @@ public sealed partial class VoiceSetup : Window
         {
             if (_profile == null || _running != null) return;
             try { store.Save(_profile); Saved = true; Close(); }
-            catch (Exception) { Hint.Text = "保存できませんでした。空き容量とアクセス権を確認してください。"; }
+            catch (Exception) { Hint.Text = Tr("WriteFailed"); }
         };
         Closing += (_, e) =>
         {
@@ -68,7 +68,7 @@ public sealed partial class VoiceSetup : Window
         bool busy = _running != null;
         Rescan.IsEnabled = Microphone.IsEnabled = !busy && !_scanning;
         Record.IsEnabled = !_scanning && Microphone.SelectedItem is Device;
-        Record.Content = busy ? "キャンセル" : _profile == null ? "声を4秒録音" : "録り直す";
+        Record.Content = busy ? Tr("Cancel") : _profile == null ? Tr("RecordVoice") : Tr("Retake");
         Record.Classes.Set("stopping", busy);
         Listen.IsEnabled = Keep.IsEnabled = !busy && !_scanning && _profile != null;
     }
@@ -77,7 +77,7 @@ public sealed partial class VoiceSetup : Window
     {
         _scanning = true;
         Ready();
-        Hint.Text = "マイクを確認中です。";
+        Hint.Text = Tr("CheckMic");
         var previous = (Microphone.SelectedItem as Device)?.Id;
         try
         {
@@ -87,8 +87,8 @@ public sealed partial class VoiceSetup : Window
             Microphone.SelectedItem = list.Inputs.FirstOrDefault(m => m.Id == previous)
                 ?? list.Inputs.FirstOrDefault(m => m.Id == list.Preferred) ?? list.Inputs.FirstOrDefault();
             if (_profile?.Microphone != (Microphone.SelectedItem as Device)?.Id) Clear();
-            Hint.Text = Microphone.SelectedItem == null ? "マイクを接続して「再検出」を押してください。後からでも登録できます。"
-                : "ボタンを押すまで録音しません。試聴にはヘッドホンをお使いください。";
+            Hint.Text = Microphone.SelectedItem == null ? Tr("WizardConnect")
+                : Tr("WizardTip");
         }
         catch (Exception ex) { Hint.Text = MainWindow.Explain(ex); }
         finally { _scanning = false; Ready(); }
@@ -101,10 +101,10 @@ public sealed partial class VoiceSetup : Window
         using var cts = new CancellationTokenSource();
         _running = cts;
         Ready();
-        Hint.Text = "準備中です。";
+        Hint.Text = Tr("WizardWait");
         var request = new Request(job, mic.Id, null, true, job == Job.Test ? _profile?.Sample : null,
             80, 1, 1, true, () => (1, 1, true),
-            Separation: _separation, Compare: false, UseGpu: job == Job.Test && DesktopSettings.Read("UseGpu"));
+            Separation: _separation, Compare: false);
         void Show(Update info) => Dispatcher.UIThread.Post(() =>
         {
             if (_running != cts || cts.IsCancellationRequested) return;
@@ -113,7 +113,11 @@ public sealed partial class VoiceSetup : Window
         });
         try
         {
-            var result = await Task.Run(() => _audio.Run(request, Show, cts.Token));
+            var result = await Task.Run(() =>
+            {
+                var preview = job == Job.Test ? request with { UseGpu = _audio.PreferGpu } : request;
+                return _audio.Run(preview, Show, cts.Token);
+            });
             if (cts.IsCancellationRequested)
             {
                 if (result != null) Array.Clear(result);
@@ -123,11 +127,11 @@ public sealed partial class VoiceSetup : Window
             {
                 Clear();
                 _profile = new(mic.Id, result);
-                Hint.Text = "録音できました。試聴するにはもう一度話してください。試聴用の音声は保存しません。";
+                Hint.Text = Tr("WizardRecorded");
             }
-            else Hint.Text = "試聴が終わりました。声が聞き取りにくいときは静かな場所で録り直してください。";
+            else Hint.Text = Tr("WizardListened");
         }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested) { Hint.Text = "キャンセルしました。"; }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { Hint.Text = Tr("Canceled"); }
         catch (Exception ex) { Hint.Text = MainWindow.Explain(ex); }
         finally
         {

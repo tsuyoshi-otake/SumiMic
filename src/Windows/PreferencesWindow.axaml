@@ -1,33 +1,37 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="SumiMic.PreferencesWindow" Title="SumiMic の設定" Icon="/App.ico"
-        WindowStartupLocation="CenterOwner" Width="516" Height="600" MinWidth="420" MinHeight="350">
+        x:Class="SumiMic.PreferencesWindow" Title="{DynamicResource Ui.SettingsTitle}" Icon="/App.ico"
+        WindowStartupLocation="CenterOwner" Width="516" Height="656" MinWidth="420" MinHeight="350">
   <Grid RowDefinitions="Auto,*,Auto">
     <Grid Margin="22,20,22,12" ColumnDefinitions="*,Auto">
-      <TextBlock FontSize="22" FontWeight="Bold" Text="設定"/>
+      <TextBlock FontSize="22" FontWeight="Bold" Text="{DynamicResource Ui.Settings}"/>
       <TextBlock x:Name="Build" Grid.Column="1" Classes="muted" VerticalAlignment="Center"/>
     </Grid>
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="22,0,22,4" Spacing="10">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+          <TextBlock Text="{DynamicResource Ui.Language}" VerticalAlignment="Center"/>
+          <ComboBox Grid.Column="1" x:Name="LanguagePicker" AutomationProperties.Name="{DynamicResource Ui.Language}"/>
+        </Grid>
         <Border Classes="card">
           <StackPanel Spacing="5">
-            <TextBlock Classes="heading" Text="表示と起動"/>
-            <CheckBox x:Name="Dark" Content="ダークモード"/>
-            <CheckBox x:Name="Startup" Content="Windows のサインイン時にトレイで起動"/>
-            <CheckBox x:Name="ResumeSending" Content="前回の送信がオンなら起動時に自動再開"/>
-            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" Text="送信中に終了すると、次回は同じマイクで送信を再開します。「送信を停止」を押すと次回もオフです。× でトレイに入れても送信は続きます。"/>
+            <TextBlock Classes="heading" Text="{DynamicResource Ui.Appearance}"/>
+            <CheckBox x:Name="Dark"><TextBlock TextWrapping="Wrap" Text="{DynamicResource Ui.Dark}"/></CheckBox>
+            <CheckBox x:Name="Startup"><TextBlock TextWrapping="Wrap" Text="{DynamicResource Ui.Startup}"/></CheckBox>
+            <CheckBox x:Name="ResumeSending"><TextBlock TextWrapping="Wrap" Text="{DynamicResource Ui.Resume}"/></CheckBox>
+            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" Text="{DynamicResource Ui.ResumeInfo}"/>
           </StackPanel>
         </Border>
         <Border Classes="card">
           <StackPanel Spacing="5">
-            <TextBlock Classes="heading" Text="アップデート"/>
-            <CheckBox x:Name="CheckUpdates" Content="起動時と12時間ごとに更新を確認"/>
-            <CheckBox x:Name="AutoInstall" Content="トレイで待機中に更新して再起動"/>
-            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" Text="自動更新は録音中・送信中・未保存の声があるときは保留します。手動の「アップデート」は送信中も使えます。再起動の間、仮想マイクが一時的に切断されます。"/>
+            <TextBlock Classes="heading" Text="{DynamicResource Ui.Update}"/>
+            <CheckBox x:Name="CheckUpdates"><TextBlock TextWrapping="Wrap" Text="{DynamicResource Ui.AutoCheck}"/></CheckBox>
+            <CheckBox x:Name="AutoInstall"><TextBlock TextWrapping="Wrap" Text="{DynamicResource Ui.AutoInstall}"/></CheckBox>
+            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" Text="{DynamicResource Ui.UpdateInfo}"/>
           </StackPanel>
         </Border>
         <TextBlock x:Name="Status" TextWrapping="Wrap" Foreground="{DynamicResource InfoInk}"/>
       </StackPanel>
     </ScrollViewer>
-    <Button Grid.Row="2" x:Name="Done" Classes="primary" Height="40" Margin="22,10,22,18" HorizontalAlignment="Stretch" Content="閉じる"/>
+    <Button Grid.Row="2" x:Name="Done" Classes="primary" Height="40" Margin="22,10,22,18" HorizontalAlignment="Stretch" Content="{DynamicResource Ui.Close}"/>
   </Grid>
 </Window>

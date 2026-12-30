@@ -26,20 +26,21 @@ internal record Update(string Status, string Text, float Input = 0, float Output
 {
     internal string DisplayStatus => Engine switch
     {
-        VoiceEngine.DirectML => Status + "・GPU",
-        VoiceEngine.CpuFallback or VoiceEngine.CpuOverBudget => Status + "・CPUに切替",
+        VoiceEngine.DirectML => Status + Tr("GpuSuffix"),
+        VoiceEngine.CpuFallback or VoiceEngine.CpuOverBudget => Status + Tr("CpuSuffix"),
         _ => Status
     };
 
     internal string Detail => Engine switch
     {
-        VoiceEngine.CpuFallback => "GPUを利用できないため、CPUで声を分離しています。" + Text,
-        VoiceEngine.CpuOverBudget => "GPUの処理が間に合わないため、CPUで声を分離しています。" + Text,
+        VoiceEngine.CpuFallback => Tr("GpuUnavailable") + " " + Text,
+        VoiceEngine.CpuOverBudget => Tr("GpuSlow") + " " + Text,
         _ => Text
     };
 }
 internal interface IAudio
 {
+    bool PreferGpu { get; }
     UsbIdentity? Identity { get; }
     string? ConnectedMic { get; }
     void SetIdentity(UsbIdentity? identity);
@@ -49,6 +50,7 @@ internal interface IAudio
 
 internal sealed class WindowsAudio : IAudio, IDisposable
 {
+    public bool PreferGpu => DesktopSettings.ReadGpu();
     private LocalMic? _local;
     private string? _endpoint;
     public string? ConnectedMic => _local is { Connected: true } ? _endpoint : null;
@@ -69,7 +71,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
     // during a send. Otherwise the endpoint returns digital silence.
     private LocalMic OpenMic(MMDeviceEnumerator manager, Action<Update> report, CancellationToken stop)
     {
-        var identity = Identity ?? throw new InvalidOperationException("接続手順で USB ID を設定してください。");
+        var identity = Identity ?? throw new InvalidOperationException(Tr("NeedId"));
         if (_local is { Connected: true } active && active.Identity == identity &&
             UsbAudio.Find(manager, identity) is string found)
         {
@@ -132,7 +134,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
             enrollment?.Clear();
             return request.ReduceNoise ? new DpdfNet(path, request.Processing) : new Passthrough(request.Processing);
         }
-        var voice = request.Voice ?? throw new InvalidOperationException("先に声を登録してください。");
+        var voice = request.Voice ?? throw new InvalidOperationException(Tr("NeedSample"));
         var speaker = new VoxLock(path, voice, request.BlockMs, 1, request.Processing, request.Separation, enrollment, request.UseGpu);
         return request.ReduceNoise ? new CombinedFilter(path, speaker, request.Processing) : speaker;
     }
@@ -145,7 +147,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
         // No capture device, model or audio pump is opened by this job.
         if (r.Job == Job.Connect)
         {
-            if (r.OutputId != UsbAudio.Id) throw new InvalidOperationException("仮想マイクを選択してください。");
+            if (r.OutputId != UsbAudio.Id) throw new InvalidOperationException(Tr("NeedVirtual"));
             OpenMic(manager, report, stop);
             return null;
         }
@@ -176,9 +178,9 @@ internal sealed class WindowsAudio : IAudio, IDisposable
             finally { Array.Clear(audio); }
         }
 
-        if (!r.Unfiltered) report(new("準備中", "端末内でモデルを読み込んでいます。"));
+        if (!r.Unfiltered) report(new(Tr("Preparing"), Tr("LoadModel")));
         using var speaker = manager.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-        if (Cable(speaker)) throw new InvalidOperationException("試聴するには、Windows の既定の出力をヘッドホンに変更してください。");
+        if (Cable(speaker)) throw new InvalidOperationException(Tr("NeedHeadphones"));
         Preview(r, Load, y => Record(mic, y, false, report, stop),
             y => Play(speaker, y, r.Processing, stop), report, stop);
         return null;
@@ -189,17 +191,17 @@ internal sealed class WindowsAudio : IAudio, IDisposable
         var mic = manager.GetDevice(id);
         if (mic.DataFlow == DataFlow.Capture && !Cable(mic) && !UsbAudio.IsMic(mic, Identity)) return mic;
         mic.Dispose();
-        throw new InvalidOperationException("入力には実際のマイクを選択してください。");
+        throw new InvalidOperationException(Tr("PhysicalMic"));
     }
 
     private static MMDevice OpenCable(MMDeviceEnumerator manager, string? id)
     {
-        if (id == null) throw new InvalidOperationException("出力先を選択してください。");
+        if (id == null) throw new InvalidOperationException(Tr("NeedOutput"));
         var cable = manager.GetDevice(id);
         // Never substitute a system speaker if the cable disappears.
         if (cable.DataFlow == DataFlow.Render && Cable(cable)) return cable;
         cable.Dispose();
-        throw new InvalidOperationException("VB-CABLE を再選択してください。");
+        throw new InvalidOperationException(Tr("ReselectCable"));
     }
 
     private static void WarmUp(IFilter filter, Request r, CancellationToken stop)
@@ -227,16 +229,14 @@ internal sealed class WindowsAudio : IAudio, IDisposable
     {
         using var render = cable == null ? null : Player(cable);
         using var capture = Capture(mic);
-        string hint = local != null ? $"Discord / Teams のマイクに「{target}」を選んでください。"
-            : "Discord / Teams のマイクに CABLE Output を選んでください。";
         var ended = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
         capture.DataAvailable += (_, e) => live.Push(MemoryMarshal.Cast<byte,float>(e.Buffer.AsSpan(0,e.BytesRecorded)));
         capture.RecordingStopped += (_, e) =>
-            ended.TrySetResult(e.Exception ?? new IOException("マイクが切断されました。"));
+            ended.TrySetResult(e.Exception ?? new IOException(Tr("MicLost")));
         if (render != null)
         {
             render.PlaybackStopped += (_, e) =>
-                ended.TrySetResult(e.Exception ?? new IOException("VB-CABLE が切断されました。"));
+                ended.TrySetResult(e.Exception ?? new IOException(Tr("CableLost")));
             render.Init(new Sink(live));
         }
         bool capturing = false;
@@ -247,7 +247,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
                 render?.Play();
                 capture.StartRecording();
                 capturing = true;
-            }, ended.Task, local, hint, report, stop);
+            }, ended.Task, local, target, report, stop);
         }
         finally
         {
@@ -257,7 +257,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
     }
 
     internal static void RunFilters(LiveStream live, Request devices, Action startDevices, Task<Exception> ended,
-        LocalMic? local, string hint, Action<Update> report, CancellationToken stop)
+        LocalMic? local, string? target, Action<Update> report, CancellationToken stop)
     {
         WaitHandle[] signals = [stop.WaitHandle, live.Changed];
         bool started = false;
@@ -288,15 +288,16 @@ internal sealed class WindowsAudio : IAudio, IDisposable
                 {
                     if (ended.IsCompleted) throw ended.Result;
                     if (local != null && !local.Connected)
-                        throw new IOException("SumiMic 仮想マイクが切断されました。送信を再開してください。");
+                        throw new IOException(Tr("VirtualLost"));
                     (pump.Strength, pump.Gain, pump.AutoLevel) = r.Levels();
                     var s = pump.Status();
                     if (s.error != null) throw s.error;
-                    report(new("送信中", pump.WaitingForReader
-                        ? "仮想マイクの使用待ちです。Discord / Teams で選ぶと自動で音声処理を開始します。"
+                    report(new(Tr("Live"), pump.WaitingForReader
+                        ? Tr("Waiting")
                         : s.ms > budget * .93
-                        ? "処理負荷が高くなっています。音切れが続くと送信を停止します。"
-                        : r.Unfiltered ? "フィルターなしで送信中です。周囲の声や環境音も届きます。" : hint,
+                        ? Tr("LoadWarning")
+                        : r.Unfiltered ? Tr("LiveRawHint")
+                        : local != null ? Tr("ChooseChat", target) : Tr("ChooseCable"),
                         s.input, s.output, s.ms, s.gaps, true, s.correction, s.queuedMs, budget, r, pump.Engine));
                 }
             }
@@ -338,16 +339,16 @@ internal sealed class WindowsAudio : IAudio, IDisposable
             Volatile.Write(ref pos, pos + count);
             if (pos == limit) ended.TrySetResult(null);
         };
-        capture.RecordingStopped += (_, e) => ended.TrySetResult(e.Exception ?? new IOException("録音が中断されました。"));
+        capture.RecordingStopped += (_, e) => ended.TrySetResult(e.Exception ?? new IOException(Tr("RecordStopped")));
         var timer = Stopwatch.StartNew();
         capture.StartRecording();
         while (!ended.Task.IsCompleted)
         {
             stop.ThrowIfCancellationRequested();
-            if (timer.Elapsed.TotalSeconds > 9) throw new TimeoutException("音声が届きません。マイクの接続とアクセス許可を確認してください。");
+            if (timer.Elapsed.TotalSeconds > 9) throw new TimeoutException(Tr("NoAudio"));
             double left = (limit - Volatile.Read(ref pos)) / (double)Rate;
-            report(new(voice ? "声を登録中" : "試聴用に録音中",
-                $"あと {left:F1} 秒　「今日はいい天気です。マイクのテストをしています。」", Volatile.Read(ref peak)));
+            report(new(voice ? Tr("Registering") : Tr("RecordingPreview"),
+                Tr("Countdown", left), Volatile.Read(ref peak)));
             stop.WaitHandle.WaitOne(65);
         }
         capture.StopRecording();
@@ -393,19 +394,19 @@ internal sealed class WindowsAudio : IAudio, IDisposable
                         record(y);
                         if (compare) replay = y.ToArray();
                     }
-                    string label = r.Unfiltered ? "フィルターなし" : !compare ? "処理後の音声" : pass == 0 ? "① 標準"
-                        : r.Separation == VoiceSeparation.MultiTalker ? "② 多人数AI" : "② 従来の重なり対策";
+                    string label = r.Unfiltered ? Tr("Unfiltered") : !compare ? Tr("Processed") : pass == 0 ? Tr("FirstStandard")
+                        : r.Separation == VoiceSeparation.MultiTalker ? Tr("SecondMulti") : Tr("SecondFocus");
                     long start = Stopwatch.GetTimestamp();
                     for (int i = 0; i < y.Length; i += n)
                     {
                         stop.ThrowIfCancellationRequested();
                         if (i % (Rate / 5) == 0)
-                            report(new("処理中", $"{label}　{i * 100 / y.Length}%", Engine: filter.Engine));
+                            report(new(Tr("Processing"), $"{label}　{i * 100 / y.Length}%", Engine: filter.Engine));
                         filter.Process(y.AsSpan(i,n), y.AsSpan(i,n), r.Strength, r.Gain, r.AutoLevel);
                     }
                     double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds * n / y.Length;
                     stop.ThrowIfCancellationRequested();
-                    report(new("試聴中", $"{label}　平均 {ms:F1} ms / {n/48} ms", TimeMs: ms, Engine: filter.Engine));
+                    report(new(Tr("Listening"), Tr("PlaybackMs", label, ms, n/48), TimeMs: ms, Engine: filter.Engine));
                     play(y);
                 }
                 finally { Array.Clear(y); }
@@ -425,7 +426,7 @@ internal sealed class WindowsAudio : IAudio, IDisposable
         player.Play();
         long clock = Environment.TickCount64;
         while (!ended.Task.IsCompleted && !stop.WaitHandle.WaitOne(60))
-            if (Environment.TickCount64 - clock > 9000) throw new TimeoutException("再生先を確認してください。");
+            if (Environment.TickCount64 - clock > 9000) throw new TimeoutException(Tr("CheckOutput"));
         stop.ThrowIfCancellationRequested();
         if (ended.Task.Result is Exception ex) throw ex;
     }

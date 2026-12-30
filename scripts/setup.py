@@ -1,5 +1,6 @@
 """Create a per-user x64 setup EXE from the Windows ZIP with NSIS 3.11."""
 from pathlib import Path
+import json
 import os
 import re
 import shutil
@@ -10,6 +11,37 @@ from zipfile import ZipFile
 from build import BUILD, DIST, INSTALLER, INSTALLER_HASH, OUTPUT, ROOT, VERSION, WINDOWS, digest
 
 SETUP = f"SumiMic-{VERSION}-Setup-x64.exe"
+
+
+# English is the fallback for Windows display languages without a catalog.
+LANGUAGES = dict(en="English", ja="Japanese", zh="SimpChinese", ko="Korean", es="Spanish",
+                 vi="Vietnamese", th="Thai", fr="French", de="German", ru="Russian")
+
+
+def setup_languages(dest):
+    lines = [f'!insertmacro MUI_LANGUAGE "{name}"' for name in LANGUAGES.values()]
+    select = ['!macro UsePreferredLanguage', '  ReadRegStr $0 HKCU "${SETTINGS}" "Language"']
+    # NSIS substitutes these values at compile time or at run time. A
+    # translation must not drop e.g. the selected ID or the reboot status.
+    placeholders = re.compile(r"\$(?:\{\w+\}|\w+|\\[rn])")
+    reference = None
+    for code, name in LANGUAGES.items():
+        path = ROOT / "installer" / "Locales" / f"{code}.json"
+        strings = json.loads(path.read_text(encoding="utf-8"))
+        if reference is None:
+            reference = strings
+        if reference.keys() != strings.keys():
+            raise ValueError(f"Incomplete setup language {code}")
+        lang = "${LANG_" + name.upper() + "}"
+        select.extend([f'  StrCmp $0 "{code}" 0 +2', f'  StrCpy $LANGUAGE {lang}'])
+        for key, text in strings.items():
+            if not text or any(c in text for c in '"\r\n') or not key.isalnum():
+                raise ValueError(f"Invalid setup string {code}/{key}")
+            if sorted(placeholders.findall(text)) != sorted(placeholders.findall(reference[key])):
+                raise ValueError(f"Changed setup placeholders {code}/{key}")
+            lines.append(f'LangString Ui{key} {lang} "{text}"')
+    lines.extend([*select, "!macroend", ""])
+    (dest / "languages.nsh").write_text("\n".join(lines), encoding="utf-8-sig")
 
 
 def stage(archive, dest):
@@ -55,6 +87,7 @@ def stage(archive, dest):
              "!macro UninstallPayload", *remove, "!macroend", ""]
     (dest / "payload.nsh").write_text("\n".join(lines), encoding="utf-8-sig")
     shutil.copyfile(WINDOWS / "App.ico", dest / "App.ico")
+    setup_languages(dest)
     script = (ROOT / "installer" / "SumiMic.nsi").read_text(encoding="utf-8")
     (dest / "SumiMic.nsi").write_text(script, encoding="utf-8-sig")
 
