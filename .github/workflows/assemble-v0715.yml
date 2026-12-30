@@ -35,13 +35,16 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/py"
           "$RUNNER_TEMP/py/bin/python" -m pip install ziglang==0.14.1 onnx==1.24.0
           echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
-      - name: Build and check the installer
+      - name: Build the application and validate ONNX models
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = 92e3e354ef2ca41f03790f65814a8fa3e3ac204a
           git archive --format=zip --prefix=SumiMic-0.7.15-source/ -o SumiMic-0.7.15-source.zip HEAD
-          python scripts/build.py
-          python scripts/setup.py
+          python -u scripts/build.py
+      - name: Create x64 installer and verify logo resources
+        run: |
+          set -euo pipefail
+          python -u scripts/setup.py
           python - <<'PY'
           from pathlib import Path
           from struct import unpack_from
@@ -74,6 +77,9 @@ jobs:
               print('App logo, model files, native interface and version checked')
           check('Setup', Path('dist/SumiMic-0.7.15-Setup-x64.exe').read_bytes()[:1000000])
           PY
+      - name: Validate x64 DSP output against packaged models
+        run: |
+          set -euo pipefail
           bash scripts/native.sh
           unzip -q dist/SumiMic-0.7.15-Windows-x64.zip 'SumiMic/models/*' -d "$RUNNER_TEMP/packed"
           models="$RUNNER_TEMP/packed/SumiMic/models"
@@ -83,13 +89,31 @@ jobs:
           objcopy -j .text -O binary build/sumidsp.dll build/native.bin
           cmp build/packed.bin build/native.bin
           bash scripts/test-win64.sh "$models" --all
+      - name: Validate GPU fallback with all 13 filter configurations
+        run: |
+          set -euo pipefail
+          models="$RUNNER_TEMP/packed/SumiMic/models"
           dotnet build/check-abi/SumiMic.Check.dll --gpu-fallback "$models" 2
+      - name: Prepare Japanese fonts
+        run: |
+          set -euo pipefail
           if ! fc-list :lang=ja | grep . >/dev/null; then
-            sudo apt-get -o Acquire::Retries=3 update -qq
-            sudo apt-get -o Acquire::Retries=3 install -y fonts-noto-cjk
+            cd "$RUNNER_TEMP"
+            curl -fsSL --max-time 90 --retry 2 'https://deb.debian.org/debian/pool/main/f/fonts-noto-cjk/fonts-noto-cjk_20240730+repack1-1_all.deb' -o fonts.deb
+            echo 'f5dc28a754e17327d99f0a612134d92c8dd6187314ae967cb77f25df60860139  fonts.deb' | sha256sum -c
+            dpkg-deb -x fonts.deb font-pack
+            mkdir -p "$HOME/.local/share/fonts"
+            cp font-pack/usr/share/fonts/opentype/noto/NotoSansCJK-*.ttc "$HOME/.local/share/fonts"
+            fc-cache "$HOME/.local/share/fonts"
           fi
+      - name: Check the update prompt, 1280x768 layouts, live settings and driver setup
+        run: |
+          set -euo pipefail
           dotnet run --project checks-ui -c Release -p:UsedAvaloniaProducts=
           dotnet run --project checks-ui -c Release --no-build -- --check-setup build/driver/USBip-0.9.8.1-x64.exe
+      - name: Create the release SHA-256 file
+        run: |
+          set -euo pipefail
           mv SumiMic-0.7.15-source.zip dist/
           cd dist
           sha256sum SumiMic-0.7.15-Setup-x64.exe SumiMic-0.7.15-source.zip >SumiMic-0.7.15-SHA256SUMS.txt
